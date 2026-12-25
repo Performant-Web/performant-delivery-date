@@ -20,7 +20,7 @@ final class Plugin {
 	private static bool $booted = false;
 
 	/**
-	 * Hook everything up, once.
+	 * Hook everything up, once. When WooCommerce is missing or too old, only the notice is wired.
 	 */
 	public static function boot(): void {
 		if ( self::$booted ) {
@@ -29,22 +29,16 @@ final class Plugin {
 		self::$booted = true;
 
 		// The action fires only when WooCommerce is active, at its init, which comes after plugins_loaded.
-		add_action( 'before_woocommerce_init', array( self::class, 'declare_woocommerce_compatibility' ) );
+		add_action( 'before_woocommerce_init', array( Lifecycle::class, 'declare_compatibility' ) );
+
+		if ( ! Lifecycle::ready() ) {
+			add_action( 'admin_notices', array( Lifecycle::class, 'render_notice' ) );
+			return;
+		}
 
 		/**
 		 * Fires once the plugin has booted.
 		 */
 		do_action( 'perfdd_loaded' );
-	}
-
-	/**
-	 * Tell WooCommerce the plugin works with its order tables (HPOS) and the cart and checkout blocks
-	 * (STANDARDS §7.3).
-	 */
-	public static function declare_woocommerce_compatibility(): void {
-		if ( class_exists( \Automattic\WooCommerce\Utilities\FeaturesUtil::class ) ) {
-			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', PERFDD_FILE, true );
-			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', PERFDD_FILE, true );
-		}
 	}
 }
