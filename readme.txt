@@ -21,4 +21,5 @@ Performant Delivery Date for WooCommerce is in development and not yet released.
 * Block checkout (server side): the date field is registered with WooCommerce's additional checkout fields, the cart's offered dates are in the Store API cart (extensions.perfdd), and the chosen date is checked again when the order is placed.
 * Block checkout: a small script (checkout page only) shows only the cart's dates, the delivery or pickup label, the help text and the first date preselected, and follows shipping method and cart changes.
 * The chosen date is shown on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails (the customer's and the admin's).
+* A shop manager can change the date on the order screen (any date, open or closed). Each change adds a private order note and keeps the shopper's original date. "Copy to customer note" fills WooCommerce's note box for the owner to send; the plugin sends no email.
 * Needs WooCommerce 10.7 or newer. When WooCommerce is missing or older, the plugin does nothing and shows a notice on the Plugins screen.
