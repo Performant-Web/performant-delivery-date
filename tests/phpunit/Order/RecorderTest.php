@@ -182,6 +182,58 @@ class RecorderTest extends WP_UnitTestCase {
 		$this->assertSame( 'not_loaded', get_option( 'perfdd_status' )['missing'][0]['reason'] );
 	}
 
+	/**
+	 * A classic order placed when the field did not load, with the shopper's note.
+	 *
+	 * @param string $note The customer note.
+	 * @return \WC_Order The saved order, loaded again.
+	 */
+	private function not_loaded_order( string $note ) {
+		$this->verdict( null, false );
+		$this->assertSame( 'not_loaded', Validator::last()['status'] );
+		$order = wc_create_order();
+		$order->set_customer_note( $note );
+		Recorder::write_classic( $order );
+		$order->save();
+		Recorder::note( $order );
+		return wc_get_order( $order->get_id() );
+	}
+
+	public function test_notes_fallback_starts_the_customer_note() {
+		$this->settings( array( 'notes_fallback' => '1' ) );
+		$order = $this->not_loaded_order( 'Friday please' );
+		$this->assertSame( "Delivery date wanted:\nFriday please", $order->get_customer_note() );
+		$this->assertSame( array( 'The delivery date field did not load.' ), $this->notes( $order ) );
+		$this->assertSame( 'not_loaded', get_option( 'perfdd_status' )['missing'][0]['reason'] );
+	}
+
+	public function test_notes_fallback_says_pickup_for_pickup() {
+		$this->settings( array( 'notes_fallback' => '1' ) );
+		WC()->session->set( 'chosen_shipping_methods', array( 'local_pickup:1' ) );
+		Rules::reset();
+		Validator::for_request( null, false, WC()->cart, array( 'local_pickup:1' ) );
+		$order = wc_create_order();
+		$order->set_customer_note( 'Friday please' );
+		Recorder::write_classic( $order );
+		$this->assertSame( "Pickup date wanted:\nFriday please", $order->get_customer_note() );
+	}
+
+	public function test_customer_note_unchanged_when_off_empty_or_block() {
+		$this->assertSame( 'Friday please', $this->not_loaded_order( 'Friday please' )->get_customer_note(), 'Setting off.' );
+
+		$this->settings( array( 'notes_fallback' => '1' ) );
+		Validator::reset();
+		$this->assertSame( '', $this->not_loaded_order( '' )->get_customer_note(), 'No note written.' );
+
+		Validator::reset();
+		$this->verdict( null, false );
+		$order = wc_create_order();
+		$order->set_customer_note( 'Friday please' );
+		Recorder::write_block( $order );
+		$order->save();
+		$this->assertSame( 'Friday please', wc_get_order( $order->get_id() )->get_customer_note(), 'Block checkout: note and warning only.' );
+	}
+
 	public function test_old_entries_are_dropped_and_other_keys_kept() {
 		$old  = array(
 			'order'  => 1,

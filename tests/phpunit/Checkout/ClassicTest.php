@@ -40,6 +40,7 @@ class ClassicTest extends WP_UnitTestCase {
 		);
 		Rules::reset();
 		Validator::reset();
+		Classic::reset();
 		$this->choose( 'flat_rate:1' );
 	}
 
@@ -112,6 +113,42 @@ class ClassicTest extends WP_UnitTestCase {
 
 	private function selected_value( string $html ): ?string {
 		return preg_match( '/<option value="([^"]*)" selected=\'selected\'/', $html, $m ) ? $m[1] : null;
+	}
+
+	private function prompt(): string {
+		ob_start();
+		do_action( 'woocommerce_checkout_after_order_review' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce's hook.
+		return (string) ob_get_clean();
+	}
+
+	public function test_notes_prompt_when_the_row_was_not_printed() {
+		$this->settings( array( 'notes_fallback' => '1' ) );
+		$this->product();
+		$this->assertSame( '<p class="perfdd-notes-fallback">Please type the delivery date you want in the order notes.</p>', $this->prompt() );
+	}
+
+	public function test_notes_prompt_says_pickup_for_pickup() {
+		$this->settings( array( 'notes_fallback' => '1' ) );
+		$this->product();
+		$this->choose( 'local_pickup:1' );
+		$this->assertStringContainsString( 'Please type the pickup date you want', $this->prompt() );
+	}
+
+	public function test_no_notes_prompt_when_the_row_printed_or_setting_off() {
+		$this->settings( array( 'notes_fallback' => '1' ) );
+		$this->product();
+		$this->assertStringContainsString( 'perfdd-date', $this->rendered() );
+		$this->assertSame( '', $this->prompt(), 'The row printed: no prompt.' );
+
+		Classic::reset();
+		$this->settings();
+		$this->assertSame( '', $this->prompt(), 'Setting off: no prompt.' );
+	}
+
+	public function test_no_notes_prompt_when_the_cart_needs_no_date() {
+		$this->settings( array( 'notes_fallback' => '1' ) );
+		$this->product( true );
+		$this->assertSame( '', $this->prompt() );
 	}
 
 	public function test_physical_cart_shows_delivery_date_with_first_date_selected() {

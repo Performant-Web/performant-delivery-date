@@ -287,6 +287,7 @@ final class Screen {
 		echo '<h2>' . esc_html__( 'Asking', 'performant-delivery-date-for-woocommerce' ) . '</h2><table class="form-table" role="presentation">';
 		self::row_select( 'ask', __( 'Ask for a date', 'performant-delivery-date-for-woocommerce' ), $choices, (string) $v['ask'] );
 		self::row_checkbox( 'required', __( 'Date required', 'performant-delivery-date-for-woocommerce' ), $v, __( 'If no date can be offered, the order still goes through without one.', 'performant-delivery-date-for-woocommerce' ) );
+		self::row_checkbox( 'notes_fallback', __( 'Fall back to the order notes', 'performant-delivery-date-for-woocommerce' ), $v, __( 'If the date field cannot load, ask shoppers to type the date in the order notes.', 'performant-delivery-date-for-woocommerce' ) );
 		self::row_text( 'label', __( 'Field label', 'performant-delivery-date-for-woocommerce' ), (string) $v['label'], __( 'Leave empty to use “Delivery date” or “Pickup date”.', 'performant-delivery-date-for-woocommerce' ) );
 		self::row_text( 'help', __( 'Help text', 'performant-delivery-date-for-woocommerce' ), (string) $v['help'], '' );
 		self::row_checkbox( 'preselect', __( 'Preselect the first available date', 'performant-delivery-date-for-woocommerce' ), $v, '' );

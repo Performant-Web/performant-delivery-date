@@ -9,6 +9,7 @@ namespace Performant\DeliveryDate\Order;
 
 use Performant\DeliveryDate\Checkout\Validator;
 use Performant\DeliveryDate\Rules;
+use Performant\DeliveryDate\Settings;
 use WC_Order;
 
 /**
@@ -36,6 +37,13 @@ final class Recorder {
 	 */
 	public static function write_classic( $order ): void {
 		self::write( $order, false );
+		if ( $order instanceof WC_Order ) {
+			// Only the classic checkout asks for the date in the notes; the block checkout gets the note and warning only (§15 question 3).
+			$verdict = self::verdict();
+			if ( 'not_loaded' === ( $verdict['status'] ?? '' ) ) {
+				self::mark_customer_note( $order, (string) $verdict['choice'] );
+			}
+		}
 	}
 
 	/**
@@ -101,6 +109,24 @@ final class Recorder {
 		 * @param string   $choice delivery or pickup.
 		 */
 		do_action( 'perfdd_date_saved', $order, $verdict['date'], $verdict['choice'] );
+	}
+
+	/**
+	 * With "Fall back to the order notes" on, start the shopper's note with "Delivery date wanted:" so the owner sees the
+	 * typed date is a request (SPEC F5 step 4). An empty note is left alone. The shopper's text is kept as written.
+	 *
+	 * @param WC_Order $order  The order being created.
+	 * @param string   $choice delivery or pickup.
+	 */
+	private static function mark_customer_note( WC_Order $order, string $choice ): void {
+		$note = $order->get_customer_note();
+		if ( '' === trim( $note ) || ! Settings::get( 'notes_fallback' ) ) {
+			return;
+		}
+		$line = 'pickup' === $choice
+			? __( 'Pickup date wanted:', 'performant-delivery-date-for-woocommerce' )
+			: __( 'Delivery date wanted:', 'performant-delivery-date-for-woocommerce' );
+		$order->set_customer_note( $line . "\n" . $note );
 	}
 
 	/**

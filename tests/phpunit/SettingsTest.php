@@ -95,6 +95,15 @@ class SettingsTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'ask' => 'both' ), array_intersect_key( Settings::validate( array( 'ask' => 'both' ) )['clean'], array( 'ask' => 1 ) ) );
 	}
 
+	public function test_notes_fallback_defaults_off_and_saves_from_the_form() {
+		$this->assertFalse( Settings::defaults()['notes_fallback'] );
+		$this->assertFalse( Settings::get( 'notes_fallback' ) );
+		Settings::save( array( 'notes_fallback' => '1' ) );
+		$this->assertTrue( Settings::get( 'notes_fallback' ) );
+		Settings::save( array() );
+		$this->assertFalse( Settings::get( 'notes_fallback' ), 'An unticked box is not posted and saves as off.' );
+	}
+
 	public function test_not_autoloaded_and_one_query() {
 		Settings::save( array( 'ask' => 'both' ) );
 		$this->assertArrayNotHasKey( 'perfdd_settings', wp_load_alloptions( true ) );

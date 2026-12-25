@@ -16,7 +16,7 @@ final class Settings {
 	public const OPTION = 'perfdd_settings';
 
 	private const ASK_CHOICES = array( 'off', 'delivery', 'pickup', 'both' );
-	private const BOOL_KEYS   = array( 'required', 'preselect', 'keep_data' );
+	private const BOOL_KEYS   = array( 'required', 'notes_fallback', 'preselect', 'keep_data' );
 	private const DAY_KEYS    = array( 'delivery_days', 'pickup_days' );
 	private const LEAD_KEYS   = array( 'delivery_lead', 'pickup_lead' );
 	private const TEXT_KEYS   = array( 'label', 'help' );
@@ -36,18 +36,19 @@ final class Settings {
 	 */
 	public static function defaults(): array {
 		return array(
-			'ask'           => 'off',
-			'required'      => false,
-			'delivery_days' => array( 1, 2, 3, 4, 5 ),
-			'pickup_days'   => array( 1, 2, 3, 4, 5 ),
-			'delivery_lead' => 1,
-			'pickup_lead'   => 0,
-			'cutoff'        => '',
-			'max_days'      => 60,
-			'label'         => '',
-			'help'          => '',
-			'preselect'     => true,
-			'keep_data'     => false,
+			'ask'            => 'off',
+			'required'       => false,
+			'notes_fallback' => false,
+			'delivery_days'  => array( 1, 2, 3, 4, 5 ),
+			'pickup_days'    => array( 1, 2, 3, 4, 5 ),
+			'delivery_lead'  => 1,
+			'pickup_lead'    => 0,
+			'cutoff'         => '',
+			'max_days'       => 60,
+			'label'          => '',
+			'help'           => '',
+			'preselect'      => true,
+			'keep_data'      => false,
 		);
 	}
 

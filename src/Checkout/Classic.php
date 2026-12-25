@@ -22,12 +22,50 @@ final class Classic {
 	public const FIELD = 'perfdd_date';
 
 	/**
+	 * Whether this request printed our row, so the notes fallback knows the field did not load (SPEC F5 step 4).
+	 *
+	 * @var bool
+	 */
+	private static $printed = false;
+
+	/**
 	 * Hook into the classic checkout.
 	 */
 	public static function register(): void {
 		// templates/checkout/review-order.php fires this inside <tfoot>, before the order total row.
 		add_action( 'woocommerce_review_order_before_order_total', array( self::class, 'render' ) );
 		add_action( 'woocommerce_after_checkout_validation', array( self::class, 'validate' ), 10, 2 );
+		// templates/checkout/form-checkout.php fires this after the order review, on the first page load.
+		add_action( 'woocommerce_checkout_after_order_review', array( self::class, 'notes_prompt' ) );
+	}
+
+	/**
+	 * Forget the row for this request (tests).
+	 */
+	public static function reset(): void {
+		self::$printed = false;
+	}
+
+	/**
+	 * When "Fall back to the order notes" is on, the cart needs a date and our row was not printed
+	 * (a theme's template without the hook, or an error), ask for the date in the notes box (SPEC F5 step 4, §15 question 3).
+	 */
+	public static function notes_prompt(): void {
+		try {
+			if ( self::$printed || ! Settings::get( 'notes_fallback' ) ) {
+				return;
+			}
+			$cart = self::cart_state();
+			if ( null === $cart || empty( $cart['ask'] ) ) {
+				return;
+			}
+			$text = 'pickup' === ( $cart['choice'] ?? '' )
+				? __( 'Please type the pickup date you want in the order notes.', 'performant-delivery-date-for-woocommerce' )
+				: __( 'Please type the delivery date you want in the order notes.', 'performant-delivery-date-for-woocommerce' );
+			echo '<p class="perfdd-notes-fallback">' . esc_html( $text ) . '</p>';
+		} catch ( Throwable $e ) {
+			return;
+		}
 	}
 
 	/**
@@ -40,6 +78,7 @@ final class Classic {
 				return;
 			}
 			echo self::row( $cart, self::previous_choice( (string) $cart['choice'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- row() escapes every part.
+			self::$printed = true;
 		} catch ( Throwable $e ) {
 			return;
 		}

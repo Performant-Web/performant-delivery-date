@@ -31,6 +31,10 @@ if ( ! class_exists( 'WC_Product' ) ) {
 		public function add_order_note( string $note ): int {
 			return 0;
 		}
+		public function get_customer_note(): string {
+			return '';
+		}
+		public function set_customer_note( string $note ): void {}
 		/**
 		 * @return array<int,object>
 		 */

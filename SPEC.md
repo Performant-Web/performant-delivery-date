@@ -148,6 +148,7 @@ Code lives under `src/` in namespace `Performant\DeliveryDate`. Capability for o
 | --- | --- | --- | --- |
 | Ask for a date: off, delivery only, pickup only, both | `ask` | off until the owner saves settings once (§14) | one of four |
 | Required | `required` | false | boolean |
+| Fall back to the order notes | `notes_fallback` | off | boolean |
 | Open weekdays, delivery and pickup | `delivery_days`, `pickup_days` | Monday to Friday | at least one |
 | Lead time in business days | `delivery_lead`, `pickup_lead` | 1 and 0 | 0 to 60 |
 | Cut-off time | `cutoff` | none | 00:00 to 23:45 in 15-minute steps |
@@ -349,7 +350,7 @@ Edge cases to test: a cart that is all virtual; a mixed cart with different lead
    7. Conditions: `hidden` and `required` accept a JSON-schema rule on the cart (`needs_shipping`, `shipping_rates`, `items_type`: `CheckoutFieldsSchema/checkout-document-schema.json`), not only booleans, where the installed version has `is_conditional_field`; otherwise they are booleans only.
    8. Store API extension data: `woocommerce_store_api_register_endpoint_data()` with `CartSchema::IDENTIFIER` and namespace `perfdd` adds our data under `extensions.perfdd` of `GET /wc/store/v1/cart` (`StoreApi/functions.php`).
 2. **A date input or a list of dates.** **Settled** (#31): a `select` of the offered dates, in the order review table.
-3. **The fallback when the field cannot load.** Whether the notes-box fallback of F5 step 4 can be shown without a script in the block checkout. The developer settles it in milestone 2; if it cannot, only the note and warning ship.
+3. **The fallback when the field cannot load.** **Settled** (#37): in the block checkout the field is WooCommerce's own registered field (F3), so it "did not load" only when it is not registered, and then nothing of ours can show a prompt without a script: the block checkout gets only the note and the warning. In the classic checkout the server prints the prompt "Please type the delivery date you want in the order notes." ("pickup date" for pickup) after the order review when "Fall back to the order notes" is on, the cart needs a date and our row was not printed; an order placed so, with a customer note, gets "Delivery date wanted:" (or "Pickup date wanted:") as the note's first line.
 4. **A shared calendar.** Whether `Calendar` and `ClosedDates` here and in Made to Order are one component. Decided outside this spec; this plugin's v0.1 carries its own copy with the same contract.
 5. **Privacy text.** Whether the suggested privacy text needs more than "a delivery or pickup date is stored on each order". Decided with the project's legal check.
 
