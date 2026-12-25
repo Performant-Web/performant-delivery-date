@@ -42,6 +42,8 @@ final class Plugin {
 		if ( ! is_admin() || wp_doing_ajax() ) {
 			Checkout\Classic::register();
 		}
+		// Blocks checks for WooCommerce's field API when it registers, since WooCommerce may load it after us.
+		Checkout\Blocks::register();
 
 		/**
 		 * Fires once the plugin has booted.

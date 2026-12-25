@@ -176,7 +176,7 @@ final class Classic {
 	 *
 	 * @param string $ymd A Y-m-d date.
 	 */
-	private static function display( string $ymd ): string {
+	public static function display( string $ymd ): string {
 		$date = DateTimeImmutable::createFromFormat( '!Y-m-d', $ymd, wp_timezone() );
 		if ( false === $date ) {
 			return $ymd;

@@ -288,6 +288,8 @@ class BlockFieldApiTest extends WP_UnitTestCase {
 	 * Q8: Store API extension data reaches GET /wc/store/v1/cart.
 	 */
 	public function test_store_api_extension_data(): void {
+		// Checkout\Blocks registers the same namespace on the first Store API request; keep the probe's data.
+		remove_filter( 'rest_pre_dispatch', array( \Performant\DeliveryDate\Checkout\Blocks::class, 'on_rest' ) );
 		woocommerce_store_api_register_endpoint_data(
 			array(
 				'endpoint'        => \Automattic\WooCommerce\StoreApi\Schemas\V1\CartSchema::IDENTIFIER,
