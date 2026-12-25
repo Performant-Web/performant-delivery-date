@@ -36,6 +36,7 @@ final class Plugin {
 			return;
 		}
 
+		Cli::register();
 		if ( is_admin() ) {
 			Admin\Screen::register();
 			Order\Editor::register();
