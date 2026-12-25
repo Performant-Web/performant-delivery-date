@@ -17,4 +17,5 @@ Performant Delivery Date for WooCommerce is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Classic checkout: a delivery or pickup date list in the order summary, which follows a shipping method or cart change, and the chosen date is checked again when the order is placed.
 * Needs WooCommerce 10.7 or newer. When WooCommerce is missing or older, the plugin does nothing and shows a notice on the Plugins screen.
