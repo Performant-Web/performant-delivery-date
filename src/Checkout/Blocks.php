@@ -44,6 +44,7 @@ final class Blocks {
 	 */
 	public static function register(): void {
 		add_action( 'template_redirect', array( self::class, 'on_page' ) );
+		add_action( 'wp_enqueue_scripts', array( self::class, 'enqueue' ) );
 		add_filter( 'rest_pre_dispatch', array( self::class, 'on_rest' ), 10, 3 );
 		add_action( 'woocommerce_validate_additional_field', array( self::class, 'validate_field' ), 10, 3 );
 		add_action( 'woocommerce_blocks_validate_location_order_fields', array( self::class, 'validate_location' ), 10, 2 );
@@ -56,6 +57,25 @@ final class Blocks {
 		if ( function_exists( 'is_checkout' ) && is_checkout() ) {
 			self::setup();
 		}
+	}
+
+	/**
+	 * The script that shows this cart's dates in the block checkout: only on a checkout page that holds the block (SPEC §10).
+	 */
+	public static function enqueue(): void {
+		if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || ! has_block( 'woocommerce/checkout', get_queried_object_id() ) ) {
+			return;
+		}
+		if ( function_exists( 'is_order_received_page' ) && is_order_received_page() ) {
+			return;
+		}
+		wp_enqueue_script( 'perfdd-checkout-blocks', plugins_url( 'assets/checkout-blocks.js', PERFDD_FILE ), array( 'wp-data' ), PERFDD_VERSION, true );
+		$config = array(
+			'fieldLabel' => Settings::label( 'delivery' ),
+			'noDelivery' => __( 'No delivery date can be offered right now. You can still place your order.', 'performant-delivery-date-for-woocommerce' ),
+			'noPickup'   => __( 'No pickup date can be offered right now. You can still place your order.', 'performant-delivery-date-for-woocommerce' ),
+		);
+		wp_add_inline_script( 'perfdd-checkout-blocks', 'window.perfddCheckoutBlocks = ' . wp_json_encode( $config ) . ';', 'before' );
 	}
 
 	/**
