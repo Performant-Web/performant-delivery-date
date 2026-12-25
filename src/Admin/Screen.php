@@ -1,0 +1,398 @@
+<?php
+/**
+ * The WooCommerce → Delivery Date screen: the settings form, closed dates and the save handler (SPEC F1, F8).
+ *
+ * @package Performant\DeliveryDate
+ */
+
+namespace Performant\DeliveryDate\Admin;
+
+use DateTimeZone;
+use Performant\DeliveryDate\ClosedDates;
+use Performant\DeliveryDate\Plugin;
+use Performant\DeliveryDate\Settings;
+
+/**
+ * One page, one form. No script or style of ours: it works without JavaScript.
+ */
+final class Screen {
+
+	public const SLUG   = 'perfdd';
+	public const ACTION = 'perfdd_save_settings';
+
+	private const EXTRA_ROWS = 5;
+
+	/**
+	 * Messages for the current render: settings errors, closed-date errors and posted rows.
+	 *
+	 * @var array{settings:array<string,string>,closed:array<int|string,string>,rows:?array<int|string,mixed>}
+	 */
+	private static array $messages = array(
+		'settings' => array(),
+		'closed'   => array(),
+		'rows'     => null,
+	);
+
+	/**
+	 * Hook the menu and the save handler.
+	 */
+	public static function register(): void {
+		add_action( 'admin_menu', array( self::class, 'add_menu' ), 60 );
+		add_action( 'admin_post_' . self::ACTION, array( self::class, 'handle_save' ) );
+	}
+
+	/**
+	 * The one submenu.
+	 */
+	public static function add_menu(): void {
+		add_submenu_page(
+			'woocommerce',
+			__( 'Delivery Date', 'performant-delivery-date-for-woocommerce' ),
+			__( 'Delivery Date', 'performant-delivery-date-for-woocommerce' ),
+			Plugin::capability(),
+			self::SLUG,
+			array( self::class, 'render' )
+		);
+	}
+
+	/**
+	 * Save the form, remember any errors for 60 seconds, and go back to the page.
+	 */
+	public static function handle_save(): void {
+		if ( ! current_user_can( Plugin::capability() ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to change these settings.', 'performant-delivery-date-for-woocommerce' ), '', array( 'response' => 403 ) );
+		}
+		check_admin_referer( self::ACTION );
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- checked above; Settings validates each value.
+		$settings = isset( $_POST['perfdd'] ) && is_array( $_POST['perfdd'] ) ? wp_unslash( $_POST['perfdd'] ) : array();
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- checked above; ClosedDates validates each row.
+		$posted = isset( $_POST['perfdd_closed'] ) && is_array( $_POST['perfdd_closed'] ) ? wp_unslash( $_POST['perfdd_closed'] ) : array();
+
+		$rows = array();
+		foreach ( $posted as $index => $row ) {
+			if ( is_array( $row ) && empty( $row['remove'] ) ) {
+				$rows[ $index ] = $row;
+			}
+		}
+
+		$settings_errors = Settings::save( $settings );
+		$closed_errors   = ClosedDates::save( $rows );
+
+		$url = admin_url( 'admin.php?page=' . self::SLUG );
+		if ( $settings_errors || $closed_errors ) {
+			set_transient(
+				self::transient_key(),
+				array(
+					'settings' => $settings_errors,
+					'closed'   => $closed_errors,
+					'rows'     => $closed_errors ? $rows : null,
+				),
+				MINUTE_IN_SECONDS
+			);
+		} else {
+			$url = add_query_arg( 'saved', '1', $url );
+		}
+		wp_safe_redirect( $url );
+		exit;
+	}
+
+	/**
+	 * Print the page.
+	 */
+	public static function render(): void {
+		if ( ! current_user_can( Plugin::capability() ) ) {
+			return;
+		}
+		$stored = get_transient( self::transient_key() );
+		if ( is_array( $stored ) ) {
+			delete_transient( self::transient_key() );
+			self::$messages = array_merge( self::$messages, $stored );
+		}
+		$values = Settings::all();
+		if ( ! Settings::has_saved() ) {
+			// Shown as the sensible choice; stored stays off until the owner saves (SPEC §14).
+			$values['ask'] = 'both';
+		}
+		$errors = self::$messages['settings'];
+		?>
+		<div class="wrap">
+			<h1><?php esc_html_e( 'Delivery Date', 'performant-delivery-date-for-woocommerce' ); ?></h1>
+			<?php self::render_notice( $errors, self::$messages['closed'] ); ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>" />
+				<?php wp_nonce_field( self::ACTION ); ?>
+				<?php self::render_asking( $values ); ?>
+				<?php self::render_days( $values ); ?>
+				<?php self::render_timing( $values ); ?>
+				<?php self::render_closed(); ?>
+				<h2><?php esc_html_e( 'Data', 'performant-delivery-date-for-woocommerce' ); ?></h2>
+				<table class="form-table" role="presentation">
+					<?php self::row_checkbox( 'keep_data', __( 'Keep data when the plugin is deleted', 'performant-delivery-date-for-woocommerce' ), $values, __( 'Keeps the settings, closed dates and every order\'s date if the plugin is deleted.', 'performant-delivery-date-for-woocommerce' ) ); ?>
+				</table>
+				<?php submit_button( __( 'Save changes', 'performant-delivery-date-for-woocommerce' ) ); ?>
+			</form>
+		</div>
+		<?php
+	}
+
+	/**
+	 * The success or error notice, on our screen only.
+	 *
+	 * @param array<string,string>     $errors Settings errors.
+	 * @param array<int|string,string> $closed Closed-date errors.
+	 */
+	private static function render_notice( array $errors, array $closed ): void {
+		if ( $errors || $closed ) {
+			echo '<div class="notice notice-error" data-perfdd-notice><p>' . esc_html__( 'Some settings were not saved. See the messages below.', 'performant-delivery-date-for-woocommerce' ) . '</p></div>';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display only.
+		} elseif ( isset( $_GET['saved'] ) ) {
+			echo '<div class="notice notice-success" data-perfdd-notice><p>' . esc_html__( 'Settings saved.', 'performant-delivery-date-for-woocommerce' ) . '</p></div>';
+		}
+	}
+
+	/**
+	 * The Asking section.
+	 *
+	 * @param array<string,mixed> $v Values.
+	 */
+	private static function render_asking( array $v ): void {
+		$choices = array(
+			'off'      => __( 'No, not yet', 'performant-delivery-date-for-woocommerce' ),
+			'delivery' => __( 'For delivery orders', 'performant-delivery-date-for-woocommerce' ),
+			'pickup'   => __( 'For pickup orders', 'performant-delivery-date-for-woocommerce' ),
+			'both'     => __( 'For delivery and pickup orders', 'performant-delivery-date-for-woocommerce' ),
+		);
+		echo '<h2>' . esc_html__( 'Asking', 'performant-delivery-date-for-woocommerce' ) . '</h2><table class="form-table" role="presentation">';
+		self::row_select( 'ask', __( 'Ask for a date', 'performant-delivery-date-for-woocommerce' ), $choices, (string) $v['ask'] );
+		self::row_checkbox( 'required', __( 'Date required', 'performant-delivery-date-for-woocommerce' ), $v, __( 'If no date can be offered, the order still goes through without one.', 'performant-delivery-date-for-woocommerce' ) );
+		self::row_text( 'label', __( 'Field label', 'performant-delivery-date-for-woocommerce' ), (string) $v['label'], __( 'Leave empty to use “Delivery date” or “Pickup date”.', 'performant-delivery-date-for-woocommerce' ) );
+		self::row_text( 'help', __( 'Help text', 'performant-delivery-date-for-woocommerce' ), (string) $v['help'], '' );
+		self::row_checkbox( 'preselect', __( 'Preselect the first available date', 'performant-delivery-date-for-woocommerce' ), $v, '' );
+		echo '</table>';
+	}
+
+	/**
+	 * The Delivery and Pickup sections.
+	 *
+	 * @param array<string,mixed> $v Values.
+	 */
+	private static function render_days( array $v ): void {
+		$sections = array(
+			'delivery' => __( 'Delivery', 'performant-delivery-date-for-woocommerce' ),
+			'pickup'   => __( 'Pickup', 'performant-delivery-date-for-woocommerce' ),
+		);
+		foreach ( $sections as $type => $title ) {
+			echo '<h2>' . esc_html( $title ) . '</h2><table class="form-table" role="presentation">';
+			self::row_weekdays( $type . '_days', $v[ $type . '_days' ] );
+			self::row_number( $type . '_lead', __( 'Lead time (business days)', 'performant-delivery-date-for-woocommerce' ), (int) $v[ $type . '_lead' ], 0, 60 );
+			echo '</table>';
+		}
+	}
+
+	/**
+	 * The Timing section.
+	 *
+	 * @param array<string,mixed> $v Values.
+	 */
+	private static function render_timing( array $v ): void {
+		// Value => label.
+		$times = array( '' => __( 'No cut-off', 'performant-delivery-date-for-woocommerce' ) );
+		$utc   = new DateTimeZone( 'UTC' );
+		for ( $i = 0; $i < 96; $i++ ) {
+			$time           = sprintf( '%02d:%02d', intdiv( $i, 4 ), ( $i % 4 ) * 15 );
+			$times[ $time ] = (string) wp_date( (string) get_option( 'time_format' ), $i * 900, $utc );
+		}
+		echo '<h2>' . esc_html__( 'Timing', 'performant-delivery-date-for-woocommerce' ) . '</h2><table class="form-table" role="presentation">';
+		self::row_select(
+			'cutoff',
+			__( 'Cut-off time', 'performant-delivery-date-for-woocommerce' ),
+			$times,
+			(string) $v['cutoff'],
+			sprintf(
+				/* translators: %s: time zone name, for example Europe/Berlin. */
+				__( 'Orders at or after this time count from the next day. Times are in the store\'s time zone: %s.', 'performant-delivery-date-for-woocommerce' ),
+				wp_timezone_string()
+			)
+		);
+		self::row_number( 'max_days', __( 'Maximum days ahead', 'performant-delivery-date-for-woocommerce' ), (int) $v['max_days'], 1, 120 );
+		echo '</table>';
+	}
+
+	/**
+	 * The closed dates table: saved rows (or the refused rows as posted), then empty rows.
+	 */
+	private static function render_closed(): void {
+		$rows   = self::$messages['rows'] ?? ClosedDates::all();
+		$errors = self::$messages['closed'];
+		$rows   = array_values( $rows );
+		$blank  = max( 0, min( self::EXTRA_ROWS, ClosedDates::MAX_ROWS - count( $rows ) ) );
+		for ( $i = 0; $i < $blank; $i++ ) {
+			$rows[] = array();
+		}
+		echo '<h2>' . esc_html__( 'Closed dates', 'performant-delivery-date-for-woocommerce' ) . '</h2>';
+		if ( isset( $errors['count'] ) ) {
+			echo '<p class="description" id="perfdd-err-closed" style="color:#b32d2e">' . esc_html( $errors['count'] ) . '</p>';
+		}
+		if ( ! ClosedDates::all() ) {
+			echo '<p>' . esc_html__( 'No closed dates yet.', 'performant-delivery-date-for-woocommerce' ) . '</p>';
+		}
+		if ( count( $rows ) >= ClosedDates::MAX_ROWS && ! $blank ) {
+			echo '<p>' . esc_html__( '100 closed dates is the limit.', 'performant-delivery-date-for-woocommerce' ) . '</p>';
+		}
+		echo '<table class="widefat striped" style="max-width:640px"><thead><tr>';
+		foreach ( array( __( 'From', 'performant-delivery-date-for-woocommerce' ), __( 'To (optional)', 'performant-delivery-date-for-woocommerce' ), __( 'Every year', 'performant-delivery-date-for-woocommerce' ), __( 'Remove', 'performant-delivery-date-for-woocommerce' ) ) as $heading ) {
+			echo '<th scope="col">' . esc_html( $heading ) . '</th>';
+		}
+		echo '</tr></thead><tbody>';
+		foreach ( $rows as $i => $row ) {
+			$name  = 'perfdd_closed[' . $i . ']';
+			$error = $errors[ $i ] ?? '';
+			$attrs = '' !== $error ? ' aria-invalid="true" aria-describedby="perfdd-err-closed-' . (int) $i . '"' : '';
+			echo '<tr' . ( '' !== $error ? ' class="form-invalid"' : '' ) . '>';
+			foreach ( array( 'from', 'to' ) as $field ) {
+				$label = 'from' === $field ? __( 'From', 'performant-delivery-date-for-woocommerce' ) : __( 'To (optional)', 'performant-delivery-date-for-woocommerce' );
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $attrs is built from an int above.
+				echo '<td><input type="date" aria-label="' . esc_attr( $label ) . '" name="' . esc_attr( $name . '[' . $field . ']' ) . '" value="' . esc_attr( is_string( $row[ $field ] ?? null ) ? $row[ $field ] : '' ) . '"' . $attrs . ' /></td>';
+			}
+			echo '<td><input type="checkbox" name="' . esc_attr( $name . '[yearly]' ) . '" value="1" aria-label="' . esc_attr__( 'Every year', 'performant-delivery-date-for-woocommerce' ) . '"' . checked( ! empty( $row['yearly'] ), true, false ) . ' /></td>';
+			echo '<td><input type="checkbox" name="' . esc_attr( $name . '[remove]' ) . '" value="1" aria-label="' . esc_attr__( 'Remove', 'performant-delivery-date-for-woocommerce' ) . '" /></td></tr>';
+			if ( '' !== $error ) {
+				echo '<tr class="form-invalid"><td colspan="4"><p class="description" id="perfdd-err-closed-' . (int) $i . '">' . esc_html( $error ) . '</p></td></tr>';
+			}
+		}
+		echo '</tbody></table>';
+	}
+
+	/**
+	 * Attributes and message for a field's error.
+	 *
+	 * @param string $key Setting key.
+	 * @return array{attrs:string,message:string,row:string}
+	 */
+	private static function error_for( string $key ): array {
+		$message = self::$messages['settings'][ $key ] ?? '';
+		if ( '' === $message ) {
+			return array(
+				'attrs'   => '',
+				'message' => '',
+				'row'     => '',
+			);
+		}
+		return array(
+			'attrs'   => ' aria-invalid="true" aria-describedby="perfdd-err-' . esc_attr( $key ) . '"',
+			'message' => '<p class="description" id="perfdd-err-' . esc_attr( $key ) . '">' . esc_html( $message ) . '</p>',
+			'row'     => ' class="form-invalid"',
+		);
+	}
+
+	/**
+	 * A table row around a control.
+	 *
+	 * @param string $key     Setting key.
+	 * @param string $label   Row label.
+	 * @param string $control Escaped control markup.
+	 * @param string $help    Description.
+	 * @param string $message Escaped error markup.
+	 * @param string $row     Row attributes.
+	 */
+	private static function row( string $key, string $label, string $control, string $help, string $message, string $row ): void {
+		// phpcs:disable WordPress.Security.EscapeOutput.OutputNotEscaped -- every part is escaped by its builder.
+		echo '<tr' . $row . '><th scope="row"><label for="perfdd-' . esc_attr( $key ) . '">' . esc_html( $label ) . '</label></th><td>' . $control;
+		echo '' !== $help ? '<p class="description">' . esc_html( $help ) . '</p>' : '';
+		echo $message . '</td></tr>';
+		// phpcs:enable
+	}
+
+	/**
+	 * A select row.
+	 *
+	 * @param string               $key      Setting key.
+	 * @param string               $label    Label.
+	 * @param array<string,string> $choices  Value => label.
+	 * @param string               $selected Selected value.
+	 * @param string               $help     Description.
+	 */
+	private static function row_select( string $key, string $label, array $choices, string $selected, string $help = '' ): void {
+		$err     = self::error_for( $key );
+		$control = '<select id="perfdd-' . esc_attr( $key ) . '" name="perfdd[' . esc_attr( $key ) . ']"' . $err['attrs'] . '>';
+		foreach ( $choices as $value => $text ) {
+			$control .= '<option value="' . esc_attr( (string) $value ) . '"' . selected( (string) $value, $selected, false ) . '>' . esc_html( $text ) . '</option>';
+		}
+		self::row( $key, $label, $control . '</select>', $help, $err['message'], $err['row'] );
+	}
+
+	/**
+	 * A checkbox row.
+	 *
+	 * @param string              $key    Setting key.
+	 * @param string              $label  Label.
+	 * @param array<string,mixed> $values Values.
+	 * @param string              $help   Description.
+	 */
+	private static function row_checkbox( string $key, string $label, array $values, string $help ): void {
+		$err     = self::error_for( $key );
+		$control = '<input type="checkbox" id="perfdd-' . esc_attr( $key ) . '" name="perfdd[' . esc_attr( $key ) . ']" value="1"' . checked( ! empty( $values[ $key ] ), true, false ) . $err['attrs'] . ' />';
+		self::row( $key, $label, $control, $help, $err['message'], $err['row'] );
+	}
+
+	/**
+	 * A text row.
+	 *
+	 * @param string $key   Setting key.
+	 * @param string $label Label.
+	 * @param string $value Value.
+	 * @param string $help  Description.
+	 */
+	private static function row_text( string $key, string $label, string $value, string $help ): void {
+		$err     = self::error_for( $key );
+		$control = '<input type="text" class="regular-text" maxlength="100" id="perfdd-' . esc_attr( $key ) . '" name="perfdd[' . esc_attr( $key ) . ']" value="' . esc_attr( $value ) . '"' . $err['attrs'] . ' />';
+		self::row( $key, $label, $control, $help, $err['message'], $err['row'] );
+	}
+
+	/**
+	 * A number row.
+	 *
+	 * @param string $key   Setting key.
+	 * @param string $label Label.
+	 * @param int    $value Value.
+	 * @param int    $min   Minimum.
+	 * @param int    $max   Maximum.
+	 */
+	private static function row_number( string $key, string $label, int $value, int $min, int $max ): void {
+		$err     = self::error_for( $key );
+		$control = '<input type="number" class="small-text" min="' . (int) $min . '" max="' . (int) $max . '" id="perfdd-' . esc_attr( $key ) . '" name="perfdd[' . esc_attr( $key ) . ']" value="' . (int) $value . '"' . $err['attrs'] . ' />';
+		self::row( $key, $label, $control, '', $err['message'], $err['row'] );
+	}
+
+	/**
+	 * The seven weekday checkboxes.
+	 *
+	 * @param string $key  Setting key.
+	 * @param mixed  $days Stored days.
+	 */
+	private static function row_weekdays( string $key, $days ): void {
+		$err     = self::error_for( $key );
+		$names   = array(
+			1 => __( 'Monday', 'performant-delivery-date-for-woocommerce' ),
+			2 => __( 'Tuesday', 'performant-delivery-date-for-woocommerce' ),
+			3 => __( 'Wednesday', 'performant-delivery-date-for-woocommerce' ),
+			4 => __( 'Thursday', 'performant-delivery-date-for-woocommerce' ),
+			5 => __( 'Friday', 'performant-delivery-date-for-woocommerce' ),
+			6 => __( 'Saturday', 'performant-delivery-date-for-woocommerce' ),
+			7 => __( 'Sunday', 'performant-delivery-date-for-woocommerce' ),
+		);
+		$control = '<fieldset' . $err['attrs'] . '>';
+		foreach ( $names as $n => $name ) {
+			$control .= '<label style="margin-right:12px"><input type="checkbox" name="perfdd[' . esc_attr( $key ) . '][]" value="' . (int) $n . '"' . checked( in_array( $n, (array) $days, true ), true, false ) . ' /> ' . esc_html( $name ) . '</label>';
+		}
+		self::row( $key, __( 'Open weekdays', 'performant-delivery-date-for-woocommerce' ), $control . '</fieldset>', '', $err['message'], $err['row'] );
+	}
+
+	/**
+	 * The transient that carries errors across the redirect (SPEC §9).
+	 */
+	private static function transient_key(): string {
+		return 'perfdd_err_' . get_current_user_id();
+	}
+}

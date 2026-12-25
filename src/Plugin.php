@@ -36,9 +36,25 @@ final class Plugin {
 			return;
 		}
 
+		if ( is_admin() ) {
+			Admin\Screen::register();
+		}
+
 		/**
 		 * Fires once the plugin has booted.
 		 */
 		do_action( 'perfdd_loaded' );
+	}
+
+	/**
+	 * The capability needed for our screen and its actions (SPEC §8).
+	 */
+	public static function capability(): string {
+		/**
+		 * Filters the capability that opens our screen and runs its actions.
+		 *
+		 * @param string $capability Default manage_woocommerce.
+		 */
+		return (string) apply_filters( 'perfdd_capability', 'manage_woocommerce' );
 	}
 }
