@@ -226,4 +226,47 @@ class BlocksTest extends WP_UnitTestCase {
 		$status = (array) get_option( 'perfdd_status', array() );
 		$this->assertArrayNotHasKey( 'block_field', $status, 'A later success clears it.' );
 	}
+
+	/**
+	 * Run the enqueue hook on a URL and say whether our script is queued.
+	 *
+	 * @param string $url The URL to load.
+	 */
+	private function enqueued_on( string $url ): bool {
+		wp_dequeue_script( 'perfdd-checkout-blocks' );
+		wp_deregister_script( 'perfdd-checkout-blocks' );
+		$this->go_to( $url );
+		Blocks::enqueue();
+		return wp_script_is( 'perfdd-checkout-blocks', 'enqueued' );
+	}
+
+	public function test_script_is_enqueued_only_on_the_block_checkout_page() {
+		$checkout = self::factory()->post->create(
+			array(
+				'post_type'    => 'page',
+				'post_status'  => 'publish',
+				'post_content' => '<!-- wp:woocommerce/checkout --><div class="wp-block-woocommerce-checkout"></div><!-- /wp:woocommerce/checkout -->',
+			)
+		);
+		$cart     = self::factory()->post->create(
+			array(
+				'post_type'    => 'page',
+				'post_status'  => 'publish',
+				'post_content' => '<!-- wp:woocommerce/cart --><div class="wp-block-woocommerce-cart"></div><!-- /wp:woocommerce/cart -->',
+			)
+		);
+		update_option( 'woocommerce_checkout_page_id', $checkout );
+		update_option( 'woocommerce_cart_page_id', $cart );
+
+		$this->assertTrue( $this->enqueued_on( get_permalink( $checkout ) ), 'the block checkout page' );
+		$this->assertSame( array( 'wp-data' ), wp_scripts()->registered['perfdd-checkout-blocks']->deps );
+		$this->assertSame( 1, wp_scripts()->get_data( 'perfdd-checkout-blocks', 'group' ), 'in the footer' );
+		$this->assertFalse( $this->enqueued_on( home_url( '/' ) ), 'the front page' );
+		$this->assertFalse( $this->enqueued_on( get_permalink( $cart ) ), 'the cart page' );
+		$this->assertFalse( $this->enqueued_on( add_query_arg( 'order-received', '1', get_permalink( $checkout ) ) ), 'the order-received page' );
+	}
+
+	public function test_script_is_under_15_kb() {
+		$this->assertLessThan( 15 * 1024, filesize( PERFDD_DIR . '/assets/checkout-blocks.js' ) );
+	}
 }
