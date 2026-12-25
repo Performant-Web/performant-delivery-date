@@ -22,6 +22,14 @@ final class Settings {
 	private const TEXT_KEYS   = array( 'label', 'help' );
 
 	/**
+	 * The PHP date format for showing dates: the site's, through the perfdd_date_format filter.
+	 */
+	public static function date_format(): string {
+		$format = apply_filters( 'perfdd_date_format', get_option( 'date_format' ) );
+		return is_string( $format ) && '' !== $format ? $format : 'F j, Y';
+	}
+
+	/**
 	 * The default for every setting.
 	 *
 	 * @return array<string,mixed>

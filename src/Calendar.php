@@ -119,6 +119,52 @@ final class Calendar {
 		);
 	}
 
+	/** Most dates "Not counted" lists. */
+	private const SKIPPED_LIMIT = 60;
+
+	/**
+	 * Everything for one moment and why: offered() plus the store time, the cut-off, the first dates and the closed days passed.
+	 *
+	 * @param DateTimeImmutable   $moment   The moment.
+	 * @param DateTimeZone        $store_tz The store's time zone.
+	 * @param array<string,mixed> $rules    The rule set.
+	 * @param int                 $count    How many offered dates to list in 'first'.
+	 * @return array<string,mixed>
+	 */
+	public static function explain( DateTimeImmutable $moment, DateTimeZone $store_tz, array $rules, int $count = 5 ): array {
+		$result     = self::offered( $moment, $store_tz, $rules );
+		$store_time = $moment->setTimezone( $store_tz )->format( 'Y-m-d H:i' );
+		$cutoff     = (string) $rules['cutoff'];
+		$stop       = $result['earliest'] ?? self::add_days( $result['day_zero'], self::SKIPPED_LIMIT );
+		$skipped    = array();
+		$ymd        = $result['day_zero'];
+		$listed     = 0;
+
+		while ( $ymd < $stop && $listed < self::SKIPPED_LIMIT ) {
+			$day = $ymd;
+			$ymd = self::add_days( $ymd, 1 );
+			if ( self::is_open( $day, $rules ) ) {
+				continue;
+			}
+			$weekday = in_array( (int) self::parse( $day )->format( 'N' ), $rules['open_days'], true );
+			++$listed;
+			$skipped[] = array(
+				'date'   => $day,
+				'reason' => $weekday ? 'closed' : 'weekday',
+			);
+		}
+
+		return array_merge(
+			$result,
+			array(
+				'store_time'    => $store_time,
+				'cutoff_passed' => '' !== $cutoff && substr( $store_time, 11 ) >= $cutoff,
+				'first'         => array_slice( $result['dates'], 0, max( 0, $count ) ),
+				'skipped'       => $skipped,
+			)
+		);
+	}
+
 	/**
 	 * Add calendar days in UTC, which has no daylight saving, so one step is one date.
 	 *
