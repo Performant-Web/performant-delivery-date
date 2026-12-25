@@ -204,4 +204,58 @@ class ScreenTest extends WP_UnitTestCase {
 			}
 		}
 	}
+
+	/**
+	 * Both order storages.
+	 *
+	 * @dataProvider flagged_storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_screen_lists_flagged_orders_within_the_query_budget( string $hpos ) {
+		if ( ! class_exists( 'WooCommerce' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
+		add_filter( 'perfdd_now', static fn() => new \DateTimeImmutable( '2027-03-01 10:00', wp_timezone() ) );
+		\Performant\DeliveryDate\Rules::reset();
+		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
+		update_option( 'woocommerce_custom_orders_table_enabled', $hpos );
+		$this->login( 'administrator' );
+
+		ob_start();
+		Screen::render();
+		$this->assertStringContainsString( 'No orders have a date that is no longer open.', ob_get_clean() );
+
+		$first = null;
+		for ( $i = 0; $i < 25; $i++ ) {
+			$order = wc_create_order();
+			$order->set_status( 'processing' );
+			$order->update_meta_data( '_perfdd_date', '2027-02-20' );
+			$order->save();
+			$first = $first ?? $order;
+		}
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		$this->assertLessThanOrEqual( 15, $wpdb->num_queries - $before );
+		$this->assertStringContainsString( esc_url( $first->get_edit_order_url() ), $html );
+		$this->assertStringContainsString( 'Showing 20 of 25.', $html );
+
+		remove_all_filters( 'perfdd_now' );
+		\Performant\DeliveryDate\Rules::reset();
+		delete_option( 'woocommerce_custom_orders_table_enabled' );
+	}
+
+	/**
+	 * The two storages.
+	 *
+	 * @return array<string,array{string}>
+	 */
+	public function flagged_storages(): array {
+		return array(
+			'HPOS'  => array( 'yes' ),
+			'posts' => array( 'no' ),
+		);
+	}
 }

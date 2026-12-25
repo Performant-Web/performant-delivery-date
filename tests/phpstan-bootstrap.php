@@ -44,6 +44,15 @@ if ( ! class_exists( 'WC_Product' ) ) {
 		public function save(): int {
 			return 0;
 		}
+		public function get_status(): string {
+			return '';
+		}
+		public function get_order_number(): string {
+			return '';
+		}
+		public function get_edit_order_url(): string {
+			return '';
+		}
 	}
 	class WC_Order_Item_Shipping {
 		public function get_method_id(): string {
@@ -64,6 +73,16 @@ if ( ! class_exists( 'WC_Product' ) ) {
 	}
 }
 
+	/**
+	 * @param array<string,mixed> $args Query args.
+	 * @return object
+	 */
+	function wc_get_orders( array $args ) {
+		return (object) array();
+	}
+	function wc_get_order_status_name( string $status ): string {
+		return '';
+	}
 	function wc_get_order( int $id ): ?WC_Order {
 		return null;
 	}
@@ -124,6 +143,14 @@ namespace Automattic\WooCommerce\Internal\DataStores\Orders {
 		}
 		public static function get_meta_table_name(): string {
 			return '';
+		}
+	}
+}
+
+namespace Automattic\WooCommerce\Utilities {
+	class OrderUtil {
+		public static function custom_orders_table_usage_is_enabled(): bool {
+			return false;
 		}
 	}
 }

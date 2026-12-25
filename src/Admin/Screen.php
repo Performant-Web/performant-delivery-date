@@ -11,6 +11,7 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Performant\DeliveryDate\Calendar;
 use Performant\DeliveryDate\ClosedDates;
+use Performant\DeliveryDate\Flagger;
 use Performant\DeliveryDate\Plugin;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
@@ -136,9 +137,33 @@ final class Screen {
 				</table>
 				<?php submit_button( __( 'Save changes', 'performant-delivery-date-for-woocommerce' ) ); ?>
 			</form>
+			<?php self::render_flagged(); ?>
 			<?php self::render_check(); ?>
 		</div>
 		<?php
+	}
+
+	/**
+	 * The orders whose date is no longer open (SPEC F7): at most 20, each linking to its edit screen.
+	 */
+	private static function render_flagged(): void {
+		$found = Flagger::find();
+		echo '<h2>' . esc_html__( 'Orders with a date no longer open', 'performant-delivery-date-for-woocommerce' ) . '</h2>';
+		if ( array() === $found['orders'] ) {
+			echo '<p>' . esc_html__( 'No orders have a date that is no longer open.', 'performant-delivery-date-for-woocommerce' ) . '</p>';
+			return;
+		}
+		echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Order', 'performant-delivery-date-for-woocommerce' ) . '</th><th>'
+			. esc_html__( 'Date', 'performant-delivery-date-for-woocommerce' ) . '</th><th>' . esc_html__( 'Status', 'performant-delivery-date-for-woocommerce' ) . '</th></tr></thead><tbody>';
+		foreach ( $found['orders'] as $order ) {
+			echo '<tr><td><a href="' . esc_url( $order->get_edit_order_url() ) . '">#' . esc_html( $order->get_order_number() ) . '</a></td><td>'
+				. esc_html( self::show_date( (string) $order->get_meta( '_perfdd_date' ) ) ) . '</td><td>' . esc_html( wc_get_order_status_name( $order->get_status() ) ) . '</td></tr>';
+		}
+		echo '</tbody></table>';
+		if ( $found['count'] > Flagger::LIMIT ) {
+			/* translators: 1: orders shown, 2: all flagged orders. */
+			echo '<p>' . esc_html( sprintf( __( 'Showing %1$d of %2$d.', 'performant-delivery-date-for-woocommerce' ), Flagger::LIMIT, $found['count'] ) ) . '</p>';
+		}
 	}
 
 	/**
