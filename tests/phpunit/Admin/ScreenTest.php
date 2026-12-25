@@ -205,6 +205,30 @@ class ScreenTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_header_prints_under_the_title_and_missing_orders_are_listed() {
+		$this->login( 'administrator' );
+		update_option(
+			'perfdd_status',
+			array(
+				'missing' => array(
+					array(
+						'order'  => 77,
+						'reason' => 'no_date',
+						'at'     => gmdate( 'Y-m-d' ),
+					),
+				),
+			)
+		);
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		delete_option( 'perfdd_status' );
+		$this->assertMatchesRegularExpression( '/<\/h1>\s*<div class="notice inline[^"]*" data-perfdd-notice>/', $html );
+		$this->assertStringContainsString( 'id="perfdd-missing"', $html );
+		$this->assertStringContainsString( '#77', $html );
+		$this->assertStringContainsString( 'No date was available', $html );
+	}
+
 	/**
 	 * Both order storages.
 	 *

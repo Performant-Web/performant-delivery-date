@@ -287,6 +287,9 @@ class RecorderTest extends WP_UnitTestCase {
 				continue;
 			}
 			++$checked;
+			if ( 'Lifecycle.php' === $file->getFilename() ) {
+				continue; // Uninstall deletes our own order meta in one bounded query (SPEC §14).
+			}
 			$code = (string) $file->openFile()->fread( max( 1, $file->getSize() ) );
 			if ( false === strpos( $code, '$wpdb' ) ) {
 				continue;

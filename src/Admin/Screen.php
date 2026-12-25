@@ -9,12 +9,14 @@ namespace Performant\DeliveryDate\Admin;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use Performant\DeliveryDate\Calendar;
 use Performant\DeliveryDate\ClosedDates;
 use Performant\DeliveryDate\Flagger;
 use Performant\DeliveryDate\Plugin;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
+use Performant\DeliveryDate\Status;
 
 /**
  * One page, one form. No script or style of ours: it works without JavaScript.
@@ -123,6 +125,7 @@ final class Screen {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Delivery Date', 'performant-delivery-date-for-woocommerce' ); ?></h1>
+			<?php self::render_status(); ?>
 			<?php self::render_notice( $errors, self::$messages['closed'] ); ?>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>" />
@@ -137,6 +140,7 @@ final class Screen {
 				</table>
 				<?php submit_button( __( 'Save changes', 'performant-delivery-date-for-woocommerce' ) ); ?>
 			</form>
+			<?php self::render_missing(); ?>
 			<?php self::render_flagged(); ?>
 			<?php self::render_check(); ?>
 		</div>
@@ -144,11 +148,69 @@ final class Screen {
 	}
 
 	/**
+	 * The status header (SPEC F8): one native inline notice per line.
+	 */
+	private static function render_status(): void {
+		$classes = array(
+			'green' => ' notice-success',
+			'amber' => ' notice-warning',
+			'red'   => ' notice-error',
+			'grey'  => '',
+		);
+		foreach ( Status::lines() as $line ) {
+			echo '<div class="notice inline' . esc_attr( $classes[ $line['colour'] ] ?? '' ) . '" data-perfdd-notice><p>' . esc_html( $line['text'] ) . '</p>';
+			foreach ( array( 'cause', 'fix' ) as $part ) {
+				if ( isset( $line[ $part ] ) ) {
+					echo '<p>' . esc_html( $line[ $part ] ) . '</p>';
+				}
+			}
+			if ( isset( $line['link'] ) ) {
+				echo '<p><a href="' . esc_url( $line['link'] ) . '">' . esc_html( $line['link_text'] ?? $line['link'] ) . '</a></p>';
+			}
+			echo '</div>';
+		}
+	}
+
+	/**
+	 * Orders placed without a date in the last 30 days (SPEC F5 steps 3 and 4): at most 20, newest first.
+	 */
+	private static function render_missing(): void {
+		$found = Status::missing();
+		echo '<h2 id="perfdd-missing">' . esc_html__( 'Orders placed without a date', 'performant-delivery-date-for-woocommerce' ) . '</h2>';
+		if ( array() === $found['entries'] ) {
+			echo '<p>' . esc_html__( 'No orders were placed without a date in the last 30 days.', 'performant-delivery-date-for-woocommerce' ) . '</p>';
+			return;
+		}
+		echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Order', 'performant-delivery-date-for-woocommerce' ) . '</th><th>'
+			. esc_html__( 'Placed', 'performant-delivery-date-for-woocommerce' ) . '</th><th>' . esc_html__( 'Reason', 'performant-delivery-date-for-woocommerce' ) . '</th></tr></thead><tbody>';
+		foreach ( $found['entries'] as $entry ) {
+			$reason = 'not_loaded' === $entry['reason']
+				? __( 'The field did not load', 'performant-delivery-date-for-woocommerce' )
+				: __( 'No date was available', 'performant-delivery-date-for-woocommerce' );
+			echo '<tr><td><a href="' . esc_url( self::edit_url( $entry['order'] ) ) . '">#' . esc_html( (string) $entry['order'] ) . '</a></td><td>'
+				. esc_html( self::show_date( $entry['at'] ) ) . '</td><td>' . esc_html( $reason ) . '</td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+
+	/**
+	 * An order's edit screen without loading the order (it may be gone).
+	 *
+	 * @param int $id Order ID.
+	 */
+	private static function edit_url( int $id ): string {
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			return admin_url( 'admin.php?page=wc-orders&action=edit&id=' . $id );
+		}
+		return admin_url( 'post.php?post=' . $id . '&action=edit' );
+	}
+
+	/**
 	 * The orders whose date is no longer open (SPEC F7): at most 20, each linking to its edit screen.
 	 */
 	private static function render_flagged(): void {
 		$found = Flagger::find();
-		echo '<h2>' . esc_html__( 'Orders with a date no longer open', 'performant-delivery-date-for-woocommerce' ) . '</h2>';
+		echo '<h2 id="perfdd-flagged">' . esc_html__( 'Orders with a date no longer open', 'performant-delivery-date-for-woocommerce' ) . '</h2>';
 		if ( array() === $found['orders'] ) {
 			echo '<p>' . esc_html__( 'No orders have a date that is no longer open.', 'performant-delivery-date-for-woocommerce' ) . '</p>';
 			return;
