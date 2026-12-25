@@ -38,6 +38,7 @@ final class Plugin {
 
 		if ( is_admin() ) {
 			Admin\Screen::register();
+			Order\Editor::register();
 		}
 		if ( ! is_admin() || wp_doing_ajax() ) {
 			Checkout\Classic::register();

@@ -31,9 +31,23 @@ if ( ! class_exists( 'WC_Product' ) ) {
 		public function add_order_note( string $note ): int {
 			return 0;
 		}
+		/**
+		 * @return array<int,object>
+		 */
+		public function get_items( string $type = 'line_item' ): array {
+			return array();
+		}
 		public function save(): int {
 			return 0;
 		}
+	}
+	class WC_Order_Item_Shipping {
+		public function get_method_id(): string {
+			return '';
+		}
+	}
+	class WC_Admin_Meta_Boxes {
+		public static function add_error( string $text ): void {}
 	}
 	class WC_Cart {
 		/** @return array<string,array<string,mixed>> */
