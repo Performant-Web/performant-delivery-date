@@ -8,7 +8,7 @@ const PLUGIN = 'performant-delivery-date-for-woocommerce/performant-delivery-dat
 
 type Entry = { key: string; label: string };
 
-const OURS: Entry[] = [];
+const OURS: Entry[] = [ { key: 'admin.php?page=wc-admin → admin.php?page=perfdd', label: 'Delivery Date' } ];
 
 async function menuSnapshot( page: Page ): Promise< Entry[] > {
 	await page.goto( '/wp-admin/index.php' );

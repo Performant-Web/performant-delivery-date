@@ -1,0 +1,177 @@
+<?php
+/**
+ * Admin\Screen: menu, save handler and page (SPEC F1, F8).
+ *
+ * @package Performant\DeliveryDate
+ */
+
+namespace Performant\DeliveryDate\Tests\Admin;
+
+use Performant\DeliveryDate\Admin\Screen;
+use Performant\DeliveryDate\ClosedDates;
+use Performant\DeliveryDate\Settings;
+use WP_UnitTestCase;
+
+/**
+ * Covers Screen.
+ */
+class ScreenTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		delete_option( Settings::OPTION );
+		delete_option( ClosedDates::OPTION );
+	}
+
+	private function login( string $role ): int {
+		$id = self::factory()->user->create( array( 'role' => $role ) );
+		wp_set_current_user( $id );
+		if ( 'subscriber' !== $role && 'editor' !== $role ) {
+			// WooCommerce's roles aren't loaded in the test site.
+			wp_get_current_user()->add_cap( 'manage_woocommerce' );
+		}
+		return $id;
+	}
+
+	/**
+	 * Run the handler; returns the redirect URL, 'died:<status>', or 'returned'.
+	 *
+	 * @param array<string,mixed> $post  The form post.
+	 * @param bool                $nonce Whether to add a valid nonce.
+	 */
+	private function submit( array $post, bool $nonce = true ): string {
+		if ( $nonce ) {
+			$post['_wpnonce'] = wp_create_nonce( Screen::ACTION );
+		}
+		$_POST    = $post;
+		$_REQUEST = $post;
+		$thrower  = static function ( $location ) {
+			throw new \RuntimeException( 'redirect:' . esc_url_raw( $location ) );
+		};
+		$handler  = static function () {
+			return static function ( $message, $title = '', $args = array() ) {
+				throw new \RuntimeException( 'died:' . (int) ( is_array( $args ) ? ( $args['response'] ?? 0 ) : 0 ) );
+			};
+		};
+		add_filter( 'wp_redirect', $thrower );
+		add_filter( 'wp_die_handler', $handler );
+		try {
+			Screen::handle_save();
+			return 'returned';
+		} catch ( \RuntimeException $e ) {
+			return $e->getMessage();
+		} finally {
+			remove_filter( 'wp_redirect', $thrower );
+			remove_filter( 'wp_die_handler', $handler );
+		}
+	}
+
+	private function valid_post(): array {
+		return array(
+			'perfdd'        => array(
+				'ask'           => 'delivery',
+				'delivery_days' => array( '1', '6' ),
+				'pickup_days'   => array( '1' ),
+				'delivery_lead' => '3',
+				'pickup_lead'   => '0',
+				'cutoff'        => '',
+				'max_days'      => '60',
+			),
+			'perfdd_closed' => array(
+				array(
+					'from'   => '2027-12-24',
+					'to'     => '2028-01-02',
+					'yearly' => '1',
+				),
+			),
+		);
+	}
+
+	public function test_submenu_registered_with_capability() {
+		$this->login( 'administrator' );
+		global $submenu;
+		add_menu_page( 'WooCommerce', 'WooCommerce', 'read', 'woocommerce', '__return_null' );
+		Screen::add_menu();
+		$found = array_filter( $submenu['woocommerce'] ?? array(), static fn( $item ) => 'perfdd' === $item[2] );
+		$this->assertCount( 1, $found );
+		$this->assertSame( 'manage_woocommerce', array_values( $found )[0][1] );
+	}
+
+	public function test_capability_filter() {
+		add_filter( 'perfdd_capability', static fn() => 'edit_posts' );
+		$this->login( 'editor' );
+		$this->assertStringStartsWith( 'redirect:', $this->submit( $this->valid_post() ) );
+	}
+
+	public function test_shop_manager_saves() {
+		$this->login( 'shop_manager' );
+		$this->assertStringContainsString( 'saved=1', $this->submit( $this->valid_post() ) );
+		$this->assertSame( 3, Settings::get( 'delivery_lead' ) );
+		$this->assertCount( 1, ClosedDates::all() );
+	}
+
+	public function test_subscriber_gets_403_and_nothing_changes() {
+		$this->login( 'subscriber' );
+		$this->assertSame( 'died:403', $this->submit( $this->valid_post() ) );
+		$this->assertFalse( Settings::has_saved() );
+		$this->assertSame( array(), ClosedDates::all() );
+	}
+
+	public function test_missing_nonce_changes_nothing() {
+		$this->login( 'shop_manager' );
+		$this->submit( $this->valid_post(), false );
+		$this->assertFalse( Settings::has_saved() );
+		$this->assertSame( array(), ClosedDates::all() );
+	}
+
+	public function test_no_weekday_keeps_earlier_days_and_stores_error() {
+		$id = $this->login( 'shop_manager' );
+		$this->submit( $this->valid_post() );
+		$post                            = $this->valid_post();
+		$post['perfdd']['delivery_days'] = array();
+		$this->assertStringNotContainsString( 'saved=1', $this->submit( $post ) );
+		$this->assertSame( array( 1, 6 ), Settings::get( 'delivery_days' ) );
+		$stored = get_transient( 'perfdd_err_' . $id );
+		$this->assertSame( 'Pick at least one open weekday.', $stored['settings']['delivery_days'] );
+	}
+
+	public function test_long_range_refused_and_remove_drops_row() {
+		$id = $this->login( 'shop_manager' );
+		$this->submit( $this->valid_post() );
+		$post                  = $this->valid_post();
+		$post['perfdd_closed'] = array(
+			array(
+				'from' => '2027-01-01',
+				'to'   => '2028-01-02',
+			),
+		);
+		$this->submit( $post );
+		$stored = get_transient( 'perfdd_err_' . $id );
+		$this->assertSame( 'A closed range can be 366 days at most.', $stored['closed'][0] );
+		$this->assertSame( '2027-12-24', ClosedDates::all()[0]['from'] );
+
+		$post['perfdd_closed'] = array(
+			array(
+				'from'   => '2027-12-24',
+				'to'     => '2028-01-02',
+				'remove' => '1',
+			),
+		);
+		$this->submit( $post );
+		$this->assertSame( array(), ClosedDates::all() );
+	}
+
+	public function test_page_preselects_both_before_first_save_and_enqueues_nothing() {
+		$this->login( 'administrator' );
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		$this->assertMatchesRegularExpression( '/<option value="both"\s+selected=\'selected\'>For delivery and pickup orders/', $html );
+		$this->assertSame( 'off', Settings::get( 'ask' ) );
+		foreach ( array( wp_scripts(), wp_styles() ) as $queue ) {
+			foreach ( $queue->queue as $handle ) {
+				$this->assertStringStartsNotWith( 'perfdd', $handle );
+			}
+		}
+	}
+}
