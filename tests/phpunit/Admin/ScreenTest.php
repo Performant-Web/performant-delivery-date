@@ -161,6 +161,36 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertSame( array(), ClosedDates::all() );
 	}
 
+	public function test_closed_error_stays_under_its_row_after_an_earlier_row_is_removed() {
+		$id                    = $this->login( 'shop_manager' );
+		$post                  = $this->valid_post();
+		$post['perfdd_closed'] = array(
+			array(
+				'from'   => '2027-12-24',
+				'to'     => '2027-12-24',
+				'remove' => '1',
+			),
+			array(
+				'from' => '2027-06-01',
+				'to'   => '',
+			),
+			array(
+				'from' => '2027-01-01',
+				'to'   => '2028-01-02',
+			),
+		);
+		$this->submit( $post );
+		$stored = get_transient( 'perfdd_err_' . $id );
+		$this->assertSame( array( 1 => 'A closed range can be 366 days at most.' ), $stored['closed'] );
+
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		$this->assertMatchesRegularExpression( '/name="perfdd_closed\[1\]\[from\]" value="2027-01-01" aria-invalid="true" aria-describedby="perfdd-err-closed-1"/', $html );
+		$this->assertMatchesRegularExpression( '/value="2027-01-01".*?<tr class="form-invalid"><td colspan="4"><p class="description" id="perfdd-err-closed-1">A closed range can be 366 days at most\.<\/p>/s', $html );
+		$this->assertDoesNotMatchRegularExpression( '/name="perfdd_closed\[0\]\[from\]"[^>]*aria-invalid/', $html );
+	}
+
 	public function test_page_preselects_both_before_first_save_and_enqueues_nothing() {
 		$this->login( 'administrator' );
 		ob_start();
