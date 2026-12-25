@@ -72,10 +72,11 @@ final class Screen {
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- checked above; ClosedDates validates each row.
 		$posted = isset( $_POST['perfdd_closed'] ) && is_array( $_POST['perfdd_closed'] ) ? wp_unslash( $_POST['perfdd_closed'] ) : array();
 
+		// Appended, not keyed by the posted index: the error keys must match the positions render_closed() prints.
 		$rows = array();
-		foreach ( $posted as $index => $row ) {
+		foreach ( $posted as $row ) {
 			if ( is_array( $row ) && empty( $row['remove'] ) ) {
-				$rows[ $index ] = $row;
+				$rows[] = $row;
 			}
 		}
 
@@ -366,22 +367,32 @@ final class Screen {
 		}
 		echo '</tr></thead><tbody>';
 		foreach ( $rows as $i => $row ) {
-			$name  = 'perfdd_closed[' . $i . ']';
-			$error = $errors[ $i ] ?? '';
-			$attrs = '' !== $error ? ' aria-invalid="true" aria-describedby="perfdd-err-closed-' . (int) $i . '"' : '';
-			echo '<tr' . ( '' !== $error ? ' class="form-invalid"' : '' ) . '>';
-			foreach ( array( 'from', 'to' ) as $field ) {
-				$label = 'from' === $field ? __( 'From', 'performant-delivery-date-for-woocommerce' ) : __( 'To (optional)', 'performant-delivery-date-for-woocommerce' );
-				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $attrs is built from an int above.
-				echo '<td><input type="date" aria-label="' . esc_attr( $label ) . '" name="' . esc_attr( $name . '[' . $field . ']' ) . '" value="' . esc_attr( is_string( $row[ $field ] ?? null ) ? $row[ $field ] : '' ) . '"' . $attrs . ' /></td>';
-			}
-			echo '<td><input type="checkbox" name="' . esc_attr( $name . '[yearly]' ) . '" value="1" aria-label="' . esc_attr__( 'Every year', 'performant-delivery-date-for-woocommerce' ) . '"' . checked( ! empty( $row['yearly'] ), true, false ) . ' /></td>';
-			echo '<td><input type="checkbox" name="' . esc_attr( $name . '[remove]' ) . '" value="1" aria-label="' . esc_attr__( 'Remove', 'performant-delivery-date-for-woocommerce' ) . '" /></td></tr>';
-			if ( '' !== $error ) {
-				echo '<tr class="form-invalid"><td colspan="4"><p class="description" id="perfdd-err-closed-' . (int) $i . '">' . esc_html( $error ) . '</p></td></tr>';
-			}
+			self::closed_row( (int) $i, $row, $errors[ $i ] ?? '' );
 		}
 		echo '</tbody></table>';
+	}
+
+	/**
+	 * One closed-date row: its two dates and two boxes, then its error under it.
+	 *
+	 * @param int                 $i     Row index, as the error keys use it.
+	 * @param array<string,mixed> $row   Row values.
+	 * @param string              $error Error message, or ''.
+	 */
+	private static function closed_row( int $i, array $row, string $error ): void {
+		$name  = 'perfdd_closed[' . $i . ']';
+		$attrs = '' !== $error ? ' aria-invalid="true" aria-describedby="perfdd-err-closed-' . $i . '"' : '';
+		echo '<tr' . ( '' !== $error ? ' class="form-invalid"' : '' ) . '>';
+		foreach ( array( 'from', 'to' ) as $field ) {
+			$label = 'from' === $field ? __( 'From', 'performant-delivery-date-for-woocommerce' ) : __( 'To (optional)', 'performant-delivery-date-for-woocommerce' );
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $attrs is built from an int above.
+			echo '<td><input type="date" aria-label="' . esc_attr( $label ) . '" name="' . esc_attr( $name . '[' . $field . ']' ) . '" value="' . esc_attr( is_string( $row[ $field ] ?? null ) ? $row[ $field ] : '' ) . '"' . $attrs . ' /></td>';
+		}
+		echo '<td><input type="checkbox" name="' . esc_attr( $name . '[yearly]' ) . '" value="1" aria-label="' . esc_attr__( 'Every year', 'performant-delivery-date-for-woocommerce' ) . '"' . checked( ! empty( $row['yearly'] ), true, false ) . ' /></td>';
+		echo '<td><input type="checkbox" name="' . esc_attr( $name . '[remove]' ) . '" value="1" aria-label="' . esc_attr__( 'Remove', 'performant-delivery-date-for-woocommerce' ) . '" /></td></tr>';
+		if ( '' !== $error ) {
+			echo '<tr class="form-invalid"><td colspan="4"><p class="description" id="perfdd-err-closed-' . (int) $i . '">' . esc_html( $error ) . '</p></td></tr>';
+		}
 	}
 
 	/**
