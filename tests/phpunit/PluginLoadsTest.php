@@ -33,6 +33,10 @@ class PluginLoadsTest extends WP_UnitTestCase {
 	}
 
 	public function test_boot_runs_once() {
+		// Without WooCommerce, boot() stops before perfdd_loaded by design (Lifecycle::ready()).
+		if ( ! defined( 'WC_VERSION' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
 		Plugin::boot();
 		$this->assertSame( 1, did_action( 'perfdd_loaded' ) );
 	}
