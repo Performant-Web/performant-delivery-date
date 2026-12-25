@@ -16,6 +16,7 @@ final class Requirements {
 
 	const MIN_PHP = '8.0';
 	const MIN_WP  = '6.8';
+	const MIN_WC  = '10.7';
 
 	/**
 	 * Whether the running versions meet the minimums. No translation calls, so it is safe while plugins load.
@@ -47,6 +48,23 @@ final class Requirements {
 			$unmet[] = sprintf( __( 'Performant Delivery Date for WooCommerce needs WordPress %1$s or newer; this site runs %2$s.', 'performant-delivery-date-for-woocommerce' ), self::MIN_WP, $wp_version );
 		}
 		return $unmet;
+	}
+
+	/**
+	 * The WooCommerce requirement as messages; empty when it is met. Pure, so it can be tested without WooCommerce.
+	 *
+	 * @param string|null $wc_version Running WooCommerce version, or null when WooCommerce is not loaded.
+	 * @return string[]
+	 */
+	public static function woocommerce_unmet( $wc_version ) {
+		if ( null === $wc_version ) {
+			return array( __( 'Performant Delivery Date for WooCommerce needs WooCommerce to be active.', 'performant-delivery-date-for-woocommerce' ) );
+		}
+		if ( version_compare( self::release( $wc_version ), self::MIN_WC, '<' ) ) {
+			/* translators: 1: required WooCommerce version, 2: running WooCommerce version. */
+			return array( sprintf( __( 'Performant Delivery Date for WooCommerce needs WooCommerce %1$s or newer; this site runs %2$s.', 'performant-delivery-date-for-woocommerce' ), self::MIN_WC, $wc_version ) );
+		}
+		return array();
 	}
 
 	/**
