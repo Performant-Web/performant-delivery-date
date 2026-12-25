@@ -24,6 +24,10 @@ if ( ! class_exists( 'WC_Product' ) ) {
 		}
 		/** @param mixed $value */
 		public function update_meta_data( string $key, $value ): void {}
+		/** @return mixed */
+		public function get_meta( string $key ) {
+			return '';
+		}
 		public function add_order_note( string $note ): int {
 			return 0;
 		}
@@ -41,6 +45,10 @@ if ( ! class_exists( 'WC_Product' ) ) {
 		}
 	}
 }
+
+	function wc_get_order( int $id ): ?WC_Order {
+		return null;
+	}
 
 	/**
 	 * @param array<string,mixed> $options
@@ -88,5 +96,16 @@ namespace Automattic\WooCommerce\Blocks {
 namespace Automattic\WooCommerce\StoreApi\Schemas\V1 {
 	class CartSchema {
 		const IDENTIFIER = 'cart';
+	}
+}
+
+namespace Automattic\WooCommerce\Internal\DataStores\Orders {
+	class OrdersTableDataStore {
+		public static function get_orders_table_name(): string {
+			return '';
+		}
+		public static function get_meta_table_name(): string {
+			return '';
+		}
 	}
 }

@@ -154,6 +154,8 @@ final class Blocks {
 			'required' => false,
 			'options'  => $options,
 		);
+		// Order\Display prints the date itself; WooCommerce would print a second copy.
+		$field['show_in_order_confirmation'] = false;
 		// Older WooCommerce has no cart rules; the stub PHPStan reads always has the method.
 		if ( method_exists( CheckoutFields::class, 'is_conditional_field' ) ) { // @phpstan-ignore function.alreadyNarrowedType
 			// The rule form of WooCommerce's checkout-document-schema.json: cart.needs_shipping is a boolean.
