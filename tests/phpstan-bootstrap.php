@@ -18,6 +18,19 @@ if ( ! class_exists( 'WC_Product' ) ) {
 			return true;
 		}
 	}
+	class WC_Order {
+		public function get_id(): int {
+			return 0;
+		}
+		/** @param mixed $value */
+		public function update_meta_data( string $key, $value ): void {}
+		public function add_order_note( string $note ): int {
+			return 0;
+		}
+		public function save(): int {
+			return 0;
+		}
+	}
 	class WC_Cart {
 		/** @return array<string,array<string,mixed>> */
 		public function get_cart(): array {

@@ -1,0 +1,154 @@
+<?php
+/**
+ * Recorder: saves the chosen date on the order and notes the orders that had none (SPEC F5, F6).
+ *
+ * @package Performant\DeliveryDate
+ */
+
+namespace Performant\DeliveryDate\Order;
+
+use Performant\DeliveryDate\Checkout\Validator;
+use Performant\DeliveryDate\Rules;
+use WC_Order;
+
+/**
+ * Writes through the order object only (HPOS and posts storage both work), and never changes the order's status, stock, price or shipping.
+ */
+final class Recorder {
+
+	private const KEEP_DAYS    = 30;
+	private const KEEP_ENTRIES = 100;
+
+	/**
+	 * Hook into both checkouts. Each hook's arguments are WooCommerce's: includes/class-wc-checkout.php (classic: `woocommerce_checkout_create_order( $order, $data )`, `woocommerce_checkout_order_created( $order )`) and src/StoreApi/Utilities/CheckoutTrait.php, src/StoreApi/Routes/V1/Checkout.php (block: `woocommerce_store_api_checkout_update_order_from_request( $order, $request )`, `woocommerce_store_api_checkout_order_processed( $order )`).
+	 */
+	public static function register(): void {
+		add_action( 'woocommerce_checkout_create_order', array( self::class, 'write_classic' ), 10, 1 );
+		add_action( 'woocommerce_checkout_order_created', array( self::class, 'note' ), 10, 1 );
+		add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( self::class, 'write_block' ), 10, 1 );
+		add_action( 'woocommerce_store_api_checkout_order_processed', array( self::class, 'note' ), 10, 1 );
+	}
+
+	/**
+	 * Classic: set the meta; WooCommerce saves the order right after.
+	 *
+	 * @param mixed $order The order being created.
+	 */
+	public static function write_classic( $order ): void {
+		self::write( $order, false );
+	}
+
+	/**
+	 * Block: set the meta, then save, as WooCommerce does not save here on its own.
+	 *
+	 * @param mixed $order The order being created.
+	 */
+	public static function write_block( $order ): void {
+		self::write( $order, true );
+	}
+
+	/**
+	 * Add the private note and the counter entry for an order placed without a date.
+	 *
+	 * @param mixed $order The created order.
+	 */
+	public static function note( $order ): void {
+		if ( ! $order instanceof WC_Order ) {
+			return;
+		}
+		$verdict = self::verdict();
+		$status  = $verdict['status'] ?? '';
+		if ( 'no_date' !== $status && 'not_loaded' !== $status ) {
+			return;
+		}
+		$word = 'pickup' === ( $verdict['choice'] ?? '' ) ? 'pickup' : 'delivery';
+		if ( 'no_date' === $status ) {
+			/* translators: %s: delivery or pickup */
+			$text = sprintf( __( 'No %s date was available at checkout.', 'performant-delivery-date-for-woocommerce' ), $word );
+		} else {
+			/* translators: %s: delivery or pickup */
+			$text = sprintf( __( 'The %s date field did not load.', 'performant-delivery-date-for-woocommerce' ), $word );
+		}
+		$order->add_order_note( $text );
+		self::count( $order, $status );
+	}
+
+	/**
+	 * Set the three meta keys when the verdict has a date.
+	 *
+	 * @param mixed $order Whether it is a WC_Order is checked here.
+	 * @param bool  $save  Whether to save the order afterwards.
+	 */
+	private static function write( $order, bool $save ): void {
+		if ( ! $order instanceof WC_Order ) {
+			return;
+		}
+		$verdict = self::verdict();
+		if ( 'ok' !== ( $verdict['status'] ?? '' ) || empty( $verdict['date'] ) ) {
+			return;
+		}
+		$order->update_meta_data( '_perfdd_date', $verdict['date'] );
+		$order->update_meta_data( '_perfdd_choice', $verdict['choice'] );
+		$order->update_meta_data( '_perfdd_lead_days', (string) $verdict['lead'] );
+		if ( $save ) {
+			$order->save();
+		}
+		/**
+		 * Fires after the date is set on the order.
+		 *
+		 * @param WC_Order $order  The order.
+		 * @param string   $date   Y-m-d.
+		 * @param string   $choice delivery or pickup.
+		 */
+		do_action( 'perfdd_date_saved', $order, $verdict['date'], $verdict['choice'] );
+	}
+
+	/**
+	 * The request's verdict; when the field's check never ran, ask Validator as if the field was missing.
+	 *
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string}|array{}
+	 */
+	private static function verdict(): array {
+		$last = Validator::last();
+		if ( null !== $last ) {
+			return $last;
+		}
+		if ( ! function_exists( 'WC' ) || ! WC()->cart ) {
+			return array();
+		}
+		$methods = WC()->session ? (array) WC()->session->get( 'chosen_shipping_methods' ) : array();
+		return Validator::for_request( null, false, WC()->cart, $methods );
+	}
+
+	/**
+	 * Add the order to perfdd_status['missing'], dropping old entries and capping the list.
+	 *
+	 * @param WC_Order $order  The order.
+	 * @param string   $reason no_date or not_loaded.
+	 */
+	private static function count( WC_Order $order, string $reason ): void {
+		$today  = Rules::now();
+		$oldest = $today->modify( '-' . self::KEEP_DAYS . ' days' )->format( 'Y-m-d' );
+		$state  = get_option( 'perfdd_status', array() );
+		$state  = is_array( $state ) ? $state : array();
+		$list   = is_array( $state['missing'] ?? null ) ? $state['missing'] : array();
+
+		array_unshift(
+			$list,
+			array(
+				'order'  => $order->get_id(),
+				'reason' => $reason,
+				'at'     => $today->format( 'Y-m-d' ),
+			)
+		);
+		$list = array_filter(
+			$list,
+			static function ( $entry ) use ( $oldest ) {
+				return is_array( $entry ) && isset( $entry['at'] ) && (string) $entry['at'] >= $oldest;
+			}
+		);
+
+		$state['missing'] = array_slice( array_values( $list ), 0, self::KEEP_ENTRIES );
+		update_option( 'perfdd_status', $state, false );
+	}
+}

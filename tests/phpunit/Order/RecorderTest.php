@@ -1,0 +1,261 @@
+<?php
+/**
+ * Recorder: saving the date on the order and the no-date notes (SPEC F5, F6).
+ *
+ * @package Performant\DeliveryDate
+ */
+
+namespace Performant\DeliveryDate\Tests\Order;
+
+use DateTimeImmutable;
+use Performant\DeliveryDate\Checkout\Validator;
+use Performant\DeliveryDate\Order\Recorder;
+use Performant\DeliveryDate\Rules;
+use Performant\DeliveryDate\Settings;
+use WP_UnitTestCase;
+
+/**
+ * Covers Order\Recorder.
+ */
+class RecorderTest extends WP_UnitTestCase {
+
+	/** Tuesday 2027-03-02, 10:00 store time. */
+	private const NOW = '2027-03-02 10:00:00';
+
+	public function set_up() {
+		parent::set_up();
+		if ( ! class_exists( 'WooCommerce' ) || ! function_exists( 'wc_load_cart' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
+		wc_load_cart();
+		delete_option( 'perfdd_settings' );
+		delete_option( 'perfdd_status' );
+		update_option( 'timezone_string', 'UTC' );
+		add_filter(
+			'perfdd_now',
+			static function () {
+				return new DateTimeImmutable( self::NOW, wp_timezone() );
+			}
+		);
+		Rules::reset();
+		Validator::reset();
+		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:1' ) );
+		$this->settings();
+		$p = new \WC_Product_Simple();
+		$p->set_name( 'Thing' );
+		$p->set_regular_price( '5' );
+		$p->save();
+		WC()->cart->add_to_cart( $p->get_id() );
+	}
+
+	public function tear_down() {
+		remove_all_filters( 'perfdd_now' );
+		remove_all_actions( 'perfdd_date_saved' );
+		update_option( 'timezone_string', '' );
+		delete_option( 'perfdd_status' );
+		delete_option( 'woocommerce_custom_orders_table_enabled' );
+		Rules::reset();
+		Validator::reset();
+		WC()->cart->empty_cart();
+		parent::tear_down();
+	}
+
+	/**
+	 * Save settings over the defaults of this test.
+	 *
+	 * @param array<string,mixed> $extra Settings to override.
+	 */
+	private function settings( array $extra = array() ) {
+		Settings::save(
+			array_merge(
+				array(
+					'ask'           => 'both',
+					'delivery_days' => array( 1, 2, 3, 4, 5, 6 ),
+					'pickup_days'   => array( 1, 2, 3, 4, 5, 6 ),
+					'delivery_lead' => '1',
+					'pickup_lead'   => '0',
+					'max_days'      => '14',
+				),
+				$extra
+			)
+		);
+		Rules::reset();
+	}
+
+	private function verdict( ?string $posted, bool $present = true ) {
+		Validator::for_request( $posted, $present, WC()->cart, array( 'flat_rate:1' ) );
+	}
+
+	/**
+	 * The data provider's two storages.
+	 *
+	 * @return array<string,array{string}>
+	 */
+	public function storages(): array {
+		return array(
+			'HPOS'  => array( 'yes' ),
+			'posts' => array( 'no' ),
+		);
+	}
+
+	/**
+	 * Both order storages.
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_classic_hooks_save_the_three_keys( string $hpos ) {
+		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
+		update_option( 'woocommerce_custom_orders_table_enabled', $hpos );
+		$this->settings( array( 'delivery_lead' => '2' ) );
+		$this->verdict( '2027-03-05' );
+		$fired = array();
+		add_action(
+			'perfdd_date_saved',
+			static function ( $order, $date, $choice ) use ( &$fired ) {
+				$fired[] = array( $date, $choice );
+			},
+			10,
+			3
+		);
+		$order = wc_create_order();
+		Recorder::write_classic( $order );
+		$order->save();
+		$loaded = wc_get_order( $order->get_id() );
+		$this->assertSame( '2027-03-05', $loaded->get_meta( '_perfdd_date' ) );
+		$this->assertSame( 'delivery', $loaded->get_meta( '_perfdd_choice' ) );
+		$this->assertSame( '2', $loaded->get_meta( '_perfdd_lead_days' ) );
+		$this->assertSame( array( array( '2027-03-05', 'delivery' ) ), $fired );
+	}
+
+	public function test_pickup_choice_is_saved() {
+		WC()->session->set( 'chosen_shipping_methods', array( 'local_pickup:1' ) );
+		Rules::reset();
+		Validator::for_request( '2027-03-05', true, WC()->cart, array( 'local_pickup:1' ) );
+		$order = wc_create_order();
+		Recorder::write_classic( $order );
+		$order->save();
+		$loaded = wc_get_order( $order->get_id() );
+		$this->assertSame( '2027-03-05', $loaded->get_meta( '_perfdd_date' ) );
+		$this->assertSame( 'pickup', $loaded->get_meta( '_perfdd_choice' ) );
+	}
+
+	public function test_block_hooks_save_the_same_keys() {
+		$this->verdict( '2027-03-05' );
+		$order = wc_create_order();
+		Recorder::write_block( $order );
+		$loaded = wc_get_order( $order->get_id() );
+		$this->assertSame( '2027-03-05', $loaded->get_meta( '_perfdd_date' ) );
+		$this->assertSame( 'delivery', $loaded->get_meta( '_perfdd_choice' ) );
+		$this->assertSame( '1', $loaded->get_meta( '_perfdd_lead_days' ) );
+	}
+
+	public function test_no_date_adds_note_and_counter_but_no_meta() {
+		$this->settings(
+			array(
+				'delivery_lead' => '5',
+				'max_days'      => '1',
+			)
+		);
+		$this->verdict( null, true );
+		$this->assertSame( 'no_date', Validator::last()['status'] );
+		$order = wc_create_order();
+		Recorder::write_classic( $order );
+		Recorder::note( $order );
+		$order->save();
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( '_perfdd_date' ) );
+		$this->assertSame( array( 'No delivery date was available at checkout.' ), $this->notes( $order ) );
+		$missing = get_option( 'perfdd_status' )['missing'];
+		$entry   = array(
+			'order'  => $order->get_id(),
+			'reason' => 'no_date',
+			'at'     => '2027-03-02',
+		);
+		$this->assertSame( array( $entry ), $missing );
+	}
+
+	public function test_field_not_loaded_without_a_kept_verdict() {
+		// No verdict was kept: Recorder asks Validator as if the field was missing.
+		$order = wc_create_order();
+		Recorder::note( $order );
+		$this->assertSame( array( 'The delivery date field did not load.' ), $this->notes( $order ) );
+		$this->assertSame( 'not_loaded', get_option( 'perfdd_status' )['missing'][0]['reason'] );
+	}
+
+	public function test_old_entries_are_dropped_and_other_keys_kept() {
+		$old  = array(
+			'order'  => 1,
+			'reason' => 'no_date',
+			'at'     => '2027-01-30',
+		);
+		$kept = array(
+			'order'  => 2,
+			'reason' => 'no_date',
+			'at'     => '2027-02-01',
+		);
+		update_option(
+			'perfdd_status',
+			array(
+				'block_field' => 'x',
+				'missing'     => array( $old, $kept ),
+			)
+		);
+		$order = wc_create_order();
+		Recorder::note( $order );
+		$state = get_option( 'perfdd_status' );
+		$this->assertSame( 'x', $state['block_field'] );
+		$this->assertSame( array( $order->get_id(), 2 ), array_column( $state['missing'], 'order' ), '31 days old is dropped, 29 kept.' );
+	}
+
+	public function test_not_asked_writes_nothing_and_order_is_untouched() {
+		$this->settings( array( 'ask' => 'off' ) );
+		$this->verdict( null, false );
+		$this->assertSame( 'not_asked', Validator::last()['status'] );
+		$order = wc_create_order();
+		$order->set_status( 'pending' );
+		$order->set_total( '12.50' );
+		$order->save();
+		Recorder::write_classic( $order );
+		Recorder::write_block( $order );
+		Recorder::note( $order );
+		$loaded = wc_get_order( $order->get_id() );
+		$this->assertSame( '', $loaded->get_meta( '_perfdd_date' ) );
+		$this->assertSame( array(), $this->notes( $order ) );
+		$this->assertFalse( get_option( 'perfdd_status' ) );
+		$this->assertSame( 'pending', $loaded->get_status() );
+		$this->assertSame( '12.50', $loaded->get_total() );
+	}
+
+	public function test_src_has_no_direct_query_on_order_tables() {
+		$checked = 0;
+		$root    = dirname( __DIR__, 3 ) . '/src';
+		$it      = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $root ) );
+		foreach ( $it as $file ) {
+			if ( 'php' !== $file->getExtension() ) {
+				continue;
+			}
+			++$checked;
+			$code = (string) $file->openFile()->fread( max( 1, $file->getSize() ) );
+			if ( false === strpos( $code, '$wpdb' ) ) {
+				continue;
+			}
+			$this->assertDoesNotMatchRegularExpression( '/(posts|postmeta|wc_orders|wc_orders_meta)\b/', $code, $file->getPathname() );
+		}
+		$this->assertGreaterThan( 5, $checked );
+	}
+
+	/**
+	 * Private note texts of an order.
+	 *
+	 * @param \WC_Order $order The order.
+	 * @return string[]
+	 */
+	private function notes( $order ): array {
+		return array_map(
+			static function ( $note ) {
+				return $note->content;
+			},
+			wc_get_order_notes( array( 'order_id' => $order->get_id() ) )
+		);
+	}
+}
