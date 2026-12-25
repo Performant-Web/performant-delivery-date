@@ -12,6 +12,14 @@ define( 'WP_UNINSTALL_PLUGIN', 'performant-delivery-date-for-woocommerce/perform
 /*
  * The few WooCommerce classes and methods Rules uses, for PHPStan only (never loaded at runtime).
  */
+if ( ! class_exists( 'WP_CLI' ) ) {
+	class WP_CLI {
+		/** @param callable|array<int,string> $callable */
+		public static function add_command( string $name, $callable ): void {}
+		public static function line( string $message ): void {}
+		public static function error( string $message ): void {}
+	}
+}
 if ( ! class_exists( 'WC_Product' ) ) {
 	class WC_Product {
 		public function needs_shipping(): bool {

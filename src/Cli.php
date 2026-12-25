@@ -1,0 +1,158 @@
+<?php
+/**
+ * WP-CLI: check a date (SPEC F8).
+ *
+ * @package Performant\DeliveryDate
+ */
+
+namespace Performant\DeliveryDate;
+
+use DateTimeImmutable;
+use DateTimeZone;
+
+/**
+ * `wp performant-dd check`: prints what "Check a date" on our screen shows, and records nothing.
+ */
+final class Cli {
+
+	/**
+	 * Register the command, when WP-CLI is running.
+	 */
+	public static function register(): void {
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			\WP_CLI::add_command( 'performant-dd check', array( self::class, 'check' ) );
+		}
+	}
+
+	/**
+	 * Says which delivery dates would be offered, and why, at a moment in store time. Records nothing.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--choice=<choice>]
+	 * : delivery or pickup. Default delivery.
+	 *
+	 * [--lead=<n>]
+	 * : Lead time in business days, 0 to 60. Default the saved lead time for the choice.
+	 *
+	 * [--at=<datetime>]
+	 * : Store time as "Y-m-d H:i". Default now.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp performant-dd check --choice=delivery --lead=2 --at="2027-03-01 10:00"
+	 *
+	 * @param array<int,string>    $args  Positional arguments (none).
+	 * @param array<string,string> $assoc Named arguments.
+	 */
+	public static function check( array $args, array $assoc ): void {
+		unset( $args );
+		$result = self::lines( $assoc );
+		if ( ! $result['ok'] ) {
+			\WP_CLI::error( $result['lines'][0] );
+			return;
+		}
+		foreach ( $result['lines'] as $line ) {
+			\WP_CLI::line( $line );
+		}
+	}
+
+	/**
+	 * The answer as plain lines; ok is false for bad input (then the first line is the message).
+	 *
+	 * @param array<string,mixed> $assoc choice, lead, at (all optional).
+	 * @return array{ok:bool,lines:list<string>}
+	 */
+	public static function lines( array $assoc ): array {
+		$choice = isset( $assoc['choice'] ) ? (string) $assoc['choice'] : 'delivery';
+		if ( 'delivery' !== $choice && 'pickup' !== $choice ) {
+			return self::fail( __( 'Choose delivery or pickup.', 'performant-delivery-date-for-woocommerce' ) );
+		}
+		$lead = isset( $assoc['lead'] ) ? trim( (string) $assoc['lead'] ) : (string) Settings::get( $choice . '_lead' );
+		if ( ! preg_match( '/^(0|[1-9]\d?)$/', $lead ) || (int) $lead > 60 ) {
+			return self::fail( __( 'Enter a lead time from 0 to 60 business days.', 'performant-delivery-date-for-woocommerce' ) );
+		}
+		$moment = Rules::now();
+		if ( isset( $assoc['at'] ) ) {
+			$moment = DateTimeImmutable::createFromFormat( '!Y-m-d H:i', (string) $assoc['at'], wp_timezone() );
+			if ( false === $moment ) {
+				$moment = DateTimeImmutable::createFromFormat( '!Y-m-d H:i:s', (string) $assoc['at'], wp_timezone() );
+			}
+			if ( false === $moment ) {
+				return self::fail( __( 'Enter a date and time.', 'performant-delivery-date-for-woocommerce' ) );
+			}
+		}
+		$rules = Rules::calendar_rules( $choice, (int) $lead );
+		$r     = Calendar::explain( $moment, wp_timezone(), $rules );
+		/* translators: 1: date and time, 2: time zone name. */
+		$lines = array( sprintf( __( 'Store time: %1$s (%2$s)', 'performant-delivery-date-for-woocommerce' ), $moment->format( 'Y-m-d H:i' ), wp_timezone_string() ) );
+		return array(
+			'ok'    => true,
+			'lines' => array_merge( $lines, self::describe( $r, (string) $rules['cutoff'] ) ),
+		);
+	}
+
+	/**
+	 * The lines for an explain() result.
+	 *
+	 * @param array<string,mixed> $r      The explain() result.
+	 * @param string              $cutoff The cut-off, HH:MM, or ''.
+	 * @return list<string>
+	 */
+	private static function describe( array $r, string $cutoff ): array {
+		$out = array();
+		if ( $r['cutoff_passed'] ) {
+			/* translators: 1: the cut-off time, 2: the date counting starts on. */
+			$out[] = sprintf( __( 'The cut-off (%1$s) had passed, so counting starts on %2$s.', 'performant-delivery-date-for-woocommerce' ), $cutoff, self::show_date( $r['day_zero'] ) );
+		}
+		if ( 'ok' === $r['status'] ) {
+			/* translators: %s: a date. */
+			$out[] = sprintf( __( 'Earliest date: %s', 'performant-delivery-date-for-woocommerce' ), self::show_date( $r['earliest'] ) );
+			$out[] = __( 'Next offered dates:', 'performant-delivery-date-for-woocommerce' );
+			foreach ( $r['first'] as $ymd ) {
+				$out[] = '- ' . self::show_date( $ymd );
+			}
+		}
+		if ( $r['skipped'] ) {
+			$out[] = __( 'Not counted:', 'performant-delivery-date-for-woocommerce' );
+			foreach ( $r['skipped'] as $skip ) {
+				/* translators: %s: a date. */
+				$format = 'weekday' === $skip['reason'] ? __( '%s (closed weekday)', 'performant-delivery-date-for-woocommerce' ) : __( '%s (closed date)', 'performant-delivery-date-for-woocommerce' );
+				$out[]  = '- ' . sprintf( $format, self::show_date( $skip['date'] ) );
+			}
+		}
+		if ( 'no_date' === $r['status'] ) {
+			/* translators: 1: day zero, 2: the latest date. */
+			$out[] = sprintf( __( 'No date can be offered between %1$s and %2$s. The field would not be required, and orders would go through without a date.', 'performant-delivery-date-for-woocommerce' ), self::show_date( $r['day_zero'] ), self::show_date( $r['latest'] ) );
+			if ( null !== $r['earliest'] ) {
+				/* translators: %s: a date. */
+				$out[] = sprintf( __( 'The next open day is %s.', 'performant-delivery-date-for-woocommerce' ), self::show_date( $r['earliest'] ) );
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * A failed answer.
+	 *
+	 * @param string $message What was wrong.
+	 * @return array{ok:bool,lines:list<string>}
+	 */
+	private static function fail( string $message ): array {
+		return array(
+			'ok'    => false,
+			'lines' => array( $message ),
+		);
+	}
+
+	/**
+	 * A date as "Thursday, 4 March 2027", never shifted by a time zone.
+	 *
+	 * @param string $ymd Date as Y-m-d.
+	 */
+	private static function show_date( string $ymd ): string {
+		$utc = new DateTimeZone( 'UTC' );
+		$ts  = (int) ( new DateTimeImmutable( $ymd . ' 12:00:00', $utc ) )->format( 'U' );
+		return wp_date( 'l', $ts, $utc ) . ', ' . wp_date( Settings::date_format(), $ts, $utc );
+	}
+}
