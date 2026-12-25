@@ -1,0 +1,140 @@
+<?php
+/**
+ * Status: the header's lines (SPEC F8).
+ *
+ * @package Performant\DeliveryDate
+ */
+
+namespace Performant\DeliveryDate\Tests;
+
+use DateTimeImmutable;
+use Performant\DeliveryDate\ClosedDates;
+use Performant\DeliveryDate\Rules;
+use Performant\DeliveryDate\Settings;
+use Performant\DeliveryDate\Status;
+use WP_UnitTestCase;
+
+/**
+ * Covers Status.
+ */
+class StatusTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		delete_option( Settings::OPTION );
+		delete_option( ClosedDates::OPTION );
+		delete_option( 'perfdd_status' );
+		add_filter( 'perfdd_now', static fn() => new DateTimeImmutable( '2027-03-01 10:00', wp_timezone() ) );
+		Rules::reset();
+	}
+
+	public function tear_down() {
+		remove_all_filters( 'perfdd_now' );
+		Rules::reset();
+		delete_option( 'perfdd_status' );
+		delete_option( 'woocommerce_checkout_page_id' );
+		delete_option( 'woocommerce_custom_orders_table_enabled' );
+		parent::tear_down();
+	}
+
+	private function asking(): void {
+		update_option( Settings::OPTION, array( 'ask' => 'both' ) );
+	}
+
+	private function close( string $ymd ): void {
+		update_option(
+			ClosedDates::OPTION,
+			array(
+				array(
+					'from'   => $ymd,
+					'to'     => $ymd,
+					'yearly' => false,
+				),
+			)
+		);
+	}
+
+	/**
+	 * The texts of the lines.
+	 *
+	 * @return string[]
+	 */
+	private function texts(): array {
+		return array_column( Status::lines(), 'text' );
+	}
+
+	public function test_fresh_install_is_one_grey_line() {
+		$lines = Status::lines();
+		$this->assertCount( 1, $lines );
+		$this->assertSame( 'grey', $lines[0]['colour'] );
+		$this->assertSame( 'Not asking for a date yet.', $lines[0]['text'] );
+	}
+
+	public function test_closed_dates_decide_the_amber_line() {
+		$this->asking();
+		$this->assertStringStartsWith( 'No closed dates in the next 12 months', $this->texts()[0] );
+		$this->close( '2027-03-31' );
+		$this->assertSame( array( 'Shoppers choose a date at checkout.' ), $this->texts() );
+		$this->assertSame( 'green', Status::worst() );
+	}
+
+	public function test_orders_without_a_date_are_counted_for_30_days() {
+		$this->asking();
+		$this->close( '2027-03-31' );
+		update_option(
+			'perfdd_status',
+			array(
+				'missing' => array(
+					array(
+						'order'  => 5,
+						'reason' => 'not_loaded',
+						'at'     => '2027-02-28',
+					),
+					array(
+						'order'  => 4,
+						'reason' => 'no_date',
+						'at'     => '2027-01-29',
+					),
+				),
+			)
+		);
+		$lines = Status::lines();
+		$this->assertCount( 1, $lines );
+		$this->assertSame( '1 order in the last 30 days was placed without a date.', $lines[0]['text'] );
+		$this->assertSame( '#perfdd-missing', $lines[0]['link'] );
+		$this->assertSame( 'amber', Status::worst() );
+	}
+
+	public function test_a_flagged_order_is_counted() {
+		if ( ! class_exists( 'WooCommerce' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
+		$this->asking();
+		$this->close( '2027-03-31' );
+		$order = wc_create_order();
+		$order->set_status( 'processing' );
+		$order->update_meta_data( '_perfdd_date', '2027-02-20' );
+		$order->save();
+		$this->assertSame( array( '1 order has a date that is no longer open.' ), $this->texts() );
+	}
+
+	public function test_block_field_failure_is_red_with_cause_fix_and_link() {
+		$this->asking();
+		$this->close( '2027-03-31' );
+		$page = self::factory()->post->create(
+			array(
+				'post_type'    => 'page',
+				'post_content' => '<!-- wp:woocommerce/checkout --><div></div><!-- /wp:woocommerce/checkout -->',
+			)
+		);
+		update_option( 'woocommerce_checkout_page_id', $page );
+		update_option( 'perfdd_status', array( 'block_field' => 'Bad option' ) );
+		$line = Status::lines()[0];
+		$this->assertSame( 'red', $line['colour'] );
+		$this->assertSame( 'The date field is not in the block checkout.', $line['text'] );
+		$this->assertSame( 'WooCommerce did not accept the field: Bad option.', $line['cause'] );
+		$this->assertStringContainsString( 'Update WooCommerce', $line['fix'] );
+		$this->assertSame( Status::GUIDE, $line['link'] );
+		$this->assertSame( 'red', Status::worst() );
+	}
+}
