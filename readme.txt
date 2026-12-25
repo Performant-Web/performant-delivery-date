@@ -26,4 +26,5 @@ Performant Delivery Date for WooCommerce is in development and not yet released.
 * Orders that are Processing or On hold and whose date is now closed or past are flagged "Date no longer open" in the orders list, and the first 20 are listed on the plugin's screen. Nothing changes the date.
 * WP-CLI: `wp performant-dd check --choice=delivery --lead=2 --at="2027-03-01 10:00"` prints what "Check a date" shows on the plugin's screen and records nothing.
 * Needs WooCommerce 10.7 or newer. When WooCommerce is missing or older, the plugin does nothing and shows a notice on the Plugins screen.
+* Site Health → Info lists the plugin's versions, settings and status, with no shopper data, for support.
 * Deleting the plugin removes its settings, closed dates, saved form errors and every order's delivery date, on each site, unless "Keep data when the plugin is deleted" is ticked. Private order notes stay. Deactivating never removes anything.

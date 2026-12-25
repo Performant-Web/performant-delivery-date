@@ -40,6 +40,7 @@ final class Plugin {
 		if ( is_admin() ) {
 			Admin\Screen::register();
 			Order\Editor::register();
+			add_filter( 'debug_information', array( Diagnostics::class, 'site_health' ) );
 		}
 		if ( ! is_admin() || wp_doing_ajax() ) {
 			Checkout\Classic::register();

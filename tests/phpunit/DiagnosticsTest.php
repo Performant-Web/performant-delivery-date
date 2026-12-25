@@ -1,0 +1,114 @@
+<?php
+/**
+ * Diagnostics: the block has the versions, settings and status, and no shopper data (SPEC F8).
+ *
+ * @package Performant\DeliveryDate
+ */
+
+namespace Performant\DeliveryDate\Tests;
+
+use Performant\DeliveryDate\ClosedDates;
+use Performant\DeliveryDate\Diagnostics;
+use Performant\DeliveryDate\Rules;
+use Performant\DeliveryDate\Settings;
+use Performant\DeliveryDate\Status;
+use WP_UnitTestCase;
+
+/**
+ * Covers Diagnostics.
+ */
+class DiagnosticsTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		delete_option( Settings::OPTION );
+		delete_option( ClosedDates::OPTION );
+		delete_option( 'perfdd_status' );
+		Rules::reset();
+	}
+
+	public function tear_down() {
+		delete_option( 'perfdd_status' );
+		delete_option( ClosedDates::OPTION );
+		Rules::reset();
+		parent::tear_down();
+	}
+
+	public function test_text_has_versions_settings_and_status(): void {
+		update_option( Settings::OPTION, array( 'ask' => 'both' ) );
+		update_option(
+			ClosedDates::OPTION,
+			array(
+				array(
+					'from'   => '2030-01-01',
+					'to'     => '',
+					'yearly' => true,
+				),
+			)
+		);
+		$text = Diagnostics::text();
+		$this->assertStringContainsString( 'WordPress: ' . get_bloginfo( 'version' ), $text );
+		$this->assertStringContainsString( 'PHP: ' . PHP_VERSION, $text );
+		$this->assertStringContainsString( 'WooCommerce: ' . WC_VERSION, $text );
+		$this->assertStringContainsString( 'Plugin version: ' . PERFDD_VERSION, $text );
+		$this->assertStringContainsString( 'Time zone: ' . wp_timezone_string(), $text );
+		foreach ( array_keys( Settings::all() ) as $key ) {
+			$this->assertStringContainsString( 'Setting ' . $key . ':', $text );
+		}
+		$this->assertStringContainsString( 'Closed dates (entries): 1', $text );
+		foreach ( Status::lines() as $line ) {
+			$this->assertStringContainsString( $line['text'], $text );
+		}
+	}
+
+	public function test_text_has_no_shopper_data(): void {
+		$order = wc_create_order();
+		$order->set_billing_email( 'shopper@example.com' );
+		$order->set_billing_last_name( 'Quixley' );
+		$order->update_meta_data( '_perfdd_date', '2027-03-02' );
+		$order->save();
+		update_option(
+			'perfdd_status',
+			array(
+				'missing' => array(
+					array(
+						'order'  => $order->get_id(),
+						'reason' => 'no_date',
+						'at'     => Rules::now()->format( 'Y-m-d' ),
+					),
+				),
+			)
+		);
+		$text = Diagnostics::text();
+		$this->assertStringNotContainsString( 'shopper@example.com', $text );
+		$this->assertStringNotContainsString( 'Quixley', $text );
+		$this->assertStringNotContainsString( '#' . $order->get_id(), $text );
+		$this->assertStringContainsString( 'no_date: 1', $text );
+		$this->assertStringContainsString( 'not_loaded: 0', $text );
+	}
+
+	public function test_site_health_section_matches_fields(): void {
+		add_filter( 'debug_information', array( Diagnostics::class, 'site_health' ) );
+		$info    = apply_filters( 'debug_information', array() ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own hook.
+		$section = $info['performant-delivery-date'];
+		$this->assertSame( 'Performant Delivery Date', $section['label'] );
+		$expected = array();
+		foreach ( Diagnostics::fields() as $n => $field ) {
+			$expected[ 'perfdd_' . $n ] = array(
+				'label' => $field['label'],
+				'value' => $field['value'],
+			);
+		}
+		$this->assertSame( $expected, $section['fields'] );
+		$this->assertArrayNotHasKey( 'private', $section );
+	}
+
+	public function test_home_url_is_scheme_and_host_only(): void {
+		$filter = static fn() => 'https://shop.example.com/store/en';
+		add_filter( 'home_url', $filter );
+		$text   = Diagnostics::text();
+		remove_filter( 'home_url', $filter );
+		$this->assertStringContainsString( "Home URL: https://shop.example.com\n", $text );
+		$this->assertStringNotContainsString( '/store', $text );
+	}
+}
