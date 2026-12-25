@@ -1,0 +1,187 @@
+<?php
+/**
+ * Classic: the date field in the shortcode checkout and its check at order placement (SPEC F3, F4, F5).
+ *
+ * @package Performant\DeliveryDate
+ */
+
+namespace Performant\DeliveryDate\Checkout;
+
+use DateTimeImmutable;
+use Performant\DeliveryDate\Rules;
+use Performant\DeliveryDate\Settings;
+use Throwable;
+use WP_Error;
+
+/**
+ * A row in the order review table. WooCommerce re-renders that table on every update_checkout,
+ * so the dates follow a method or cart change with no script or style of ours (SPEC §10).
+ */
+final class Classic {
+
+	public const FIELD = 'perfdd_date';
+
+	/**
+	 * Hook into the classic checkout.
+	 */
+	public static function register(): void {
+		// templates/checkout/review-order.php fires this inside <tfoot>, before the order total row.
+		add_action( 'woocommerce_review_order_before_order_total', array( self::class, 'render' ) );
+		add_action( 'woocommerce_after_checkout_validation', array( self::class, 'validate' ), 10, 2 );
+	}
+
+	/**
+	 * Print the row. Any failure prints nothing, and the order still goes through (SPEC §6 rule 1, F5 step 4).
+	 */
+	public static function render(): void {
+		try {
+			$cart = self::cart_state();
+			if ( null === $cart || empty( $cart['ask'] ) ) {
+				return;
+			}
+			echo self::row( $cart, self::previous_choice( (string) $cart['choice'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- row() escapes every part.
+		} catch ( Throwable $e ) {
+			return;
+		}
+	}
+
+	/**
+	 * Check the posted date when the order is placed (SPEC F5 steps 1 and 2).
+	 *
+	 * @param array<string,mixed> $data   The checkout data (unused).
+	 * @param WP_Error            $errors WooCommerce's checkout errors.
+	 */
+	public static function validate( $data, $errors ): void {
+		unset( $data );
+		if ( ! function_exists( 'WC' ) || ! WC()->cart ) {
+			return;
+		}
+		// WooCommerce has verified its checkout nonce before this action.
+		// phpcs:disable WordPress.Security.NonceVerification.Missing
+		$present = array_key_exists( self::FIELD, $_POST );
+		$posted  = $present ? sanitize_text_field( wp_unslash( (string) $_POST[ self::FIELD ] ) ) : null;
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		$verdict = Validator::for_request( $posted, $present, WC()->cart, self::chosen_methods() );
+		if ( null === $verdict['message'] ) {
+			return;
+		}
+		$errors->add( self::FIELD, $verdict['message'] );
+		if ( 'refused' === $verdict['status'] && WC()->session ) {
+			// WooCommerce's checkout script then runs update_checkout, which refills the field (F5 step 2).
+			WC()->session->set( 'refresh_totals', true );
+		}
+	}
+
+	/**
+	 * What Rules says about the current cart, or null without a cart.
+	 *
+	 * @return array<string,mixed>|null
+	 */
+	private static function cart_state(): ?array {
+		if ( ! function_exists( 'WC' ) || ! WC()->cart ) {
+			return null;
+		}
+		return Rules::for_cart( WC()->cart, self::chosen_methods() );
+	}
+
+	/**
+	 * The chosen shipping rate ids from the session.
+	 *
+	 * @return array<int|string,mixed>
+	 */
+	private static function chosen_methods(): array {
+		if ( ! function_exists( 'WC' ) ) {
+			return array();
+		}
+		return WC()->session ? (array) WC()->session->get( 'chosen_shipping_methods' ) : array();
+	}
+
+	/**
+	 * The date the shopper had chosen, sent back by update_order_review in post_data. Only compared, never trusted.
+	 * A date chosen for delivery is not carried over to pickup, or back.
+	 *
+	 * @param string $choice The choice the row is printed for now.
+	 */
+	private static function previous_choice( string $choice ): ?string {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- WooCommerce checks update_order_review's nonce; the value is only matched against offered dates.
+		if ( ! isset( $_POST['post_data'] ) || ! is_string( $_POST['post_data'] ) ) {
+			return null;
+		}
+		parse_str( wp_unslash( $_POST['post_data'] ), $fields ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- parsed, then only compared.
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+		$value = $fields[ self::FIELD ] ?? null;
+		$for   = $fields[ self::FIELD . '_for' ] ?? $choice;
+		return is_string( $value ) && $for === $choice ? $value : null;
+	}
+
+	/**
+	 * The row's markup.
+	 *
+	 * @param array<string,mixed> $cart     The shape Rules::for_cart() returns.
+	 * @param string|null         $previous The shopper's earlier choice.
+	 */
+	public static function row( array $cart, ?string $previous ): string {
+		$choice  = (string) $cart['choice'];
+		$offered = is_array( $cart['offered'] ?? null ) ? $cart['offered'] : array();
+		$dates   = array_values( (array) ( $offered['dates'] ?? array() ) );
+		$label   = '<label for="' . self::FIELD . '">' . esc_html( (string) $cart['label'] ) . '</label>';
+
+		if ( array() === $dates ) {
+			$text = 'pickup' === $choice
+				? __( 'No pickup date can be offered right now. You can still place your order.', 'performant-delivery-date-for-woocommerce' )
+				: __( 'No delivery date can be offered right now. You can still place your order.', 'performant-delivery-date-for-woocommerce' );
+			return '<tr class="perfdd-date"><th>' . esc_html( (string) $cart['label'] ) . '</th><td>' . esc_html( $text ) . '</td></tr>';
+		}
+
+		$required = (bool) Settings::get( 'required' );
+		$help     = (string) Settings::get( 'help' );
+		$selected = self::selected( $dates, $previous, (bool) Settings::get( 'preselect' ) );
+		$mark     = $required ? ' <abbr class="required" title="' . esc_attr__( 'required', 'performant-delivery-date-for-woocommerce' ) . '">*</abbr>' : '';
+		$describe = '' !== $help ? ' aria-describedby="' . self::FIELD . '_help"' : '';
+
+		$options = '';
+		if ( ! $required ) {
+			$options .= '<option value="">' . esc_html__( 'Choose a date', 'performant-delivery-date-for-woocommerce' ) . '</option>';
+		}
+		foreach ( $dates as $ymd ) {
+			$options .= sprintf( '<option value="%1$s"%2$s>%3$s</option>', esc_attr( $ymd ), selected( $selected, $ymd, false ), esc_html( self::display( $ymd ) ) );
+		}
+
+		$html  = '<tr class="perfdd-date"><th>' . $label . $mark . '</th><td>';
+		$html .= '<select name="' . self::FIELD . '" id="' . self::FIELD . '"' . $describe . '>' . $options . '</select>';
+		$html .= '<input type="hidden" name="' . self::FIELD . '_for" value="' . esc_attr( $choice ) . '" />';
+		if ( '' !== $help ) {
+			$html .= '<p class="description" id="' . self::FIELD . '_help">' . esc_html( $help ) . '</p>';
+		}
+		return $html . '</td></tr>';
+	}
+
+	/**
+	 * The date to select: the earlier choice while still offered, else the first date when preselecting, else none.
+	 *
+	 * @param string[]    $dates     Offered dates.
+	 * @param string|null $previous  The shopper's earlier choice.
+	 * @param bool        $preselect Whether "Preselect the first date" is on.
+	 */
+	private static function selected( array $dates, ?string $previous, bool $preselect ): string {
+		if ( null !== $previous && in_array( $previous, $dates, true ) ) {
+			return $previous;
+		}
+		return $preselect ? (string) $dates[0] : '';
+	}
+
+	/**
+	 * A date for shoppers: the weekday and the date in the store's format.
+	 *
+	 * @param string $ymd A Y-m-d date.
+	 */
+	private static function display( string $ymd ): string {
+		$date = DateTimeImmutable::createFromFormat( '!Y-m-d', $ymd, wp_timezone() );
+		if ( false === $date ) {
+			return $ymd;
+		}
+		$text = wp_date( 'l, ' . Settings::date_format(), $date->getTimestamp(), wp_timezone() );
+		return false === $text ? $ymd : $text;
+	}
+}

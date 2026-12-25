@@ -1,0 +1,265 @@
+<?php
+/**
+ * Classic: the date field in the classic checkout (SPEC F3, F4, F5).
+ *
+ * @package Performant\DeliveryDate
+ */
+
+namespace Performant\DeliveryDate\Tests\Checkout;
+
+use DateTimeImmutable;
+use Performant\DeliveryDate\Checkout\Classic;
+use Performant\DeliveryDate\Checkout\Validator;
+use Performant\DeliveryDate\Rules;
+use Performant\DeliveryDate\Settings;
+use WP_Error;
+use WP_UnitTestCase;
+
+/**
+ * Covers Checkout\Classic.
+ */
+class ClassicTest extends WP_UnitTestCase {
+
+	/** Tuesday 2027-03-02, 10:00 store time. */
+	private const NOW = '2027-03-02 10:00:00';
+
+	public function set_up() {
+		parent::set_up();
+		if ( ! class_exists( 'WooCommerce' ) || ! function_exists( 'wc_load_cart' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
+		wc_load_cart();
+		delete_option( 'perfdd_settings' );
+		update_option( 'timezone_string', 'UTC' );
+		update_option( 'date_format', 'j F Y' );
+		add_filter(
+			'perfdd_now',
+			static function () {
+				return new DateTimeImmutable( self::NOW, wp_timezone() );
+			}
+		);
+		Rules::reset();
+		Validator::reset();
+		$this->choose( 'flat_rate:1' );
+	}
+
+	public function tear_down() {
+		remove_all_filters( 'perfdd_now' );
+		remove_all_filters( 'perfdd_item_lead_days' );
+		update_option( 'timezone_string', '' );
+		unset( $_POST['post_data'], $_POST['perfdd_date'] );
+		Rules::reset();
+		Validator::reset();
+		if ( function_exists( 'WC' ) && WC()->cart ) {
+			WC()->cart->empty_cart();
+		}
+		parent::tear_down();
+	}
+
+	private function choose( string $rate ) {
+		WC()->session->set( 'chosen_shipping_methods', array( $rate ) );
+		Rules::reset();
+	}
+
+	private function product( bool $virtual = false ) {
+		$p = new \WC_Product_Simple();
+		$p->set_name( 'Thing' );
+		$p->set_regular_price( '5' );
+		$p->set_virtual( $virtual );
+		$p->save();
+		WC()->cart->add_to_cart( $p->get_id() );
+		return $p;
+	}
+
+	/**
+	 * Every weekday but Sunday open, delivery lead 1: the first date is Wed 2027-03-03.
+	 *
+	 * @param array<string,mixed> $extra Settings to override.
+	 */
+	private function settings( array $extra = array() ) {
+		Settings::save(
+			array_merge(
+				array(
+					'ask'           => 'both',
+					'delivery_days' => array( 1, 2, 3, 4, 5, 6 ),
+					'pickup_days'   => array( 1, 2, 3, 4, 5, 6 ),
+					'delivery_lead' => '1',
+					'pickup_lead'   => '0',
+					'max_days'      => '14',
+					'preselect'     => '1',
+				),
+				$extra
+			)
+		);
+	}
+
+	private function rendered(): string {
+		ob_start();
+		Classic::render();
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * The option values, in order.
+	 *
+	 * @param string $html The row.
+	 * @return string[]
+	 */
+	private function values( string $html ): array {
+		preg_match_all( '/<option value="([^"]*)"/', $html, $m );
+		return $m[1];
+	}
+
+	private function selected_value( string $html ): ?string {
+		return preg_match( '/<option value="([^"]*)" selected=\'selected\'/', $html, $m ) ? $m[1] : null;
+	}
+
+	public function test_physical_cart_shows_delivery_date_with_first_date_selected() {
+		$this->settings();
+		$this->product();
+		$html = $this->rendered();
+		$this->assertStringContainsString( '<label for="perfdd_date">Delivery date</label>', $html );
+		$this->assertStringContainsString( '<tr class="perfdd-date">', $html );
+		$this->assertSame( '2027-03-03', $this->selected_value( $html ) );
+		$this->assertSame( array( '', '2027-03-03' ), array_slice( $this->values( $html ), 0, 2 ) );
+		$this->assertStringContainsString( 'Wednesday, 3 March 2027', $html );
+		$this->assertStringNotContainsString( '2027-03-02', $html );
+		$this->assertStringNotContainsString( '2027-03-07', $html, 'A closed Sunday is never offered.' );
+	}
+
+	public function test_required_has_mark_and_no_empty_option_and_help_is_described() {
+		$this->settings(
+			array(
+				'required' => '1',
+				'help'     => 'We deliver in the morning.',
+			)
+		);
+		$this->product();
+		$html = $this->rendered();
+		$this->assertStringContainsString( '<abbr class="required"', $html );
+		$this->assertSame( '2027-03-03', $this->values( $html )[0] );
+		$this->assertStringContainsString( 'aria-describedby="perfdd_date_help"', $html );
+		$this->assertStringContainsString( '<p class="description" id="perfdd_date_help">We deliver in the morning.</p>', $html );
+	}
+
+	public function test_virtual_cart_and_uncovered_choice_print_nothing() {
+		$this->settings();
+		$this->product( true );
+		$this->assertSame( '', $this->rendered() );
+
+		WC()->cart->empty_cart();
+		$this->settings( array( 'ask' => 'delivery' ) );
+		$this->product();
+		$this->choose( 'local_pickup:1' );
+		$this->assertSame( '', $this->rendered() );
+	}
+
+	public function test_pickup_shows_pickup_label_and_pickup_days() {
+		$this->settings( array( 'pickup_days' => array( 2, 4 ) ) );
+		$this->product();
+		$this->choose( 'local_pickup:1' );
+		$html = $this->rendered();
+		$this->assertStringContainsString( '>Pickup date</label>', $html );
+		$dates = array_values( array_filter( $this->values( $html ) ) );
+		$this->assertSame( '2027-03-02', $dates[0], 'Pickup lead 0: today, a Tuesday.' );
+		foreach ( $dates as $ymd ) {
+			$this->assertContains( (int) gmdate( 'N', strtotime( $ymd ) ), array( 2, 4 ) );
+		}
+	}
+
+	public function test_longest_item_lead_sets_the_first_date() {
+		$this->settings();
+		$a = $this->product();
+		$b = $this->product();
+		add_filter(
+			'perfdd_item_lead_days',
+			static function ( $days, $product ) use ( $a, $b ) {
+				return $product->get_id() === $a->get_id() ? 2 : ( $product->get_id() === $b->get_id() ? 5 : $days );
+			},
+			10,
+			2
+		);
+		$html = $this->rendered();
+		$this->assertSame( '2027-03-08', $this->selected_value( $html ), 'Fifth open day after Tue 2 March, Sunday closed.' );
+		$this->assertSame( '2027-03-08', $this->values( $html )[1] );
+	}
+
+	public function test_update_order_review_keeps_an_offered_choice_only() {
+		$this->settings();
+		$this->product();
+		$_POST['post_data'] = 'billing_first_name=A&perfdd_date=2027-03-05';
+		$this->assertSame( '2027-03-05', $this->selected_value( $this->rendered() ) );
+
+		$_POST['post_data'] = 'billing_first_name=A&perfdd_date=2027-03-07';
+		$this->assertSame( '2027-03-03', $this->selected_value( $this->rendered() ) );
+
+		$_POST['post_data'] = 'perfdd_date=2027-03-05&perfdd_date_for=delivery';
+		$this->assertSame( '2027-03-05', $this->selected_value( $this->rendered() ) );
+		$this->choose( 'local_pickup:1' );
+		$this->assertSame( '2027-03-02', $this->selected_value( $this->rendered() ), 'A delivery choice is not carried to pickup.' );
+	}
+
+	public function test_no_date_shows_text_and_no_select() {
+		$this->settings(
+			array(
+				'delivery_lead' => '5',
+				'max_days'      => '1',
+			)
+		);
+		$this->product();
+		$html = $this->rendered();
+		$this->assertStringNotContainsString( '<select', $html );
+		$this->assertStringContainsString( 'No delivery date can be offered right now. You can still place your order.', $html );
+	}
+
+	public function test_closed_sunday_posted_is_refused_and_refreshes_totals() {
+		$this->settings();
+		$this->product();
+		WC()->session->set( 'refresh_totals', false );
+		$_POST['perfdd_date'] = '2027-03-07';
+		$errors               = new WP_Error();
+		Classic::validate( array(), $errors );
+		$this->assertSame( 'That date is no longer available. Please choose another date.', $errors->get_error_message( 'perfdd_date' ) );
+		$this->assertTrue( WC()->session->get( 'refresh_totals' ) );
+	}
+
+	public function test_absent_field_adds_no_error() {
+		$this->settings( array( 'required' => '1' ) );
+		$this->product();
+		unset( $_POST['perfdd_date'] );
+		$errors = new WP_Error();
+		Classic::validate( array(), $errors );
+		$this->assertFalse( $errors->has_errors() );
+		$this->assertSame( 'not_loaded', Validator::last()['status'] );
+	}
+
+	public function test_render_costs_at_most_one_query_and_enqueues_nothing() {
+		global $wpdb;
+		$this->settings();
+		$this->product();
+		wp_cache_delete( 'perfdd_settings', 'options' );
+		wp_cache_delete( 'perfdd_closed_dates', 'options' );
+		Rules::reset();
+		$before = $wpdb->num_queries;
+		$html   = $this->rendered();
+		$this->assertLessThanOrEqual( 1, $wpdb->num_queries - $before );
+		$this->assertStringContainsString( '<select', $html );
+
+		$ours = static function ( $handles ) {
+			return array_filter(
+				(array) $handles,
+				static function ( $h ) {
+					return 0 === strpos( (string) $h, 'perfdd' );
+				}
+			);
+		};
+		$this->assertSame( array(), $ours( wp_scripts()->queue ) );
+		$this->assertSame( array(), $ours( wp_styles()->queue ) );
+	}
+
+	public function test_registered_on_the_review_table_and_validation() {
+		Classic::register();
+		$this->assertNotFalse( has_action( 'woocommerce_review_order_before_order_total', array( Classic::class, 'render' ) ) );
+		$this->assertNotFalse( has_action( 'woocommerce_after_checkout_validation', array( Classic::class, 'validate' ) ) );
+	}
+}

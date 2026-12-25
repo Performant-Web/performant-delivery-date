@@ -39,6 +39,9 @@ final class Plugin {
 		if ( is_admin() ) {
 			Admin\Screen::register();
 		}
+		if ( ! is_admin() || wp_doing_ajax() ) {
+			Checkout\Classic::register();
+		}
 
 		/**
 		 * Fires once the plugin has booted.
