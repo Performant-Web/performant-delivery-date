@@ -23,4 +23,5 @@ Performant Delivery Date for WooCommerce is in development and not yet released.
 * The chosen date is shown on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails (the customer's and the admin's).
 * A shop manager can change the date on the order screen (any date, open or closed). Each change adds a private order note and keeps the shopper's original date. "Copy to customer note" fills WooCommerce's note box for the owner to send; the plugin sends no email.
 * "Fall back to the order notes" (off by default): when the classic checkout could not print the date field, shoppers are asked to type the date in the order notes, and the note starts with "Delivery date wanted:".
+* Orders that are Processing or On hold and whose date is now closed or past are flagged "Date no longer open" in the orders list, and the first 20 are listed on the plugin's screen. Nothing changes the date.
 * Needs WooCommerce 10.7 or newer. When WooCommerce is missing or older, the plugin does nothing and shows a notice on the Plugins screen.

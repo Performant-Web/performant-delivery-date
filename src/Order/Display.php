@@ -10,6 +10,7 @@ namespace Performant\DeliveryDate\Order;
 use DateTimeImmutable;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use DateTimeZone;
+use Performant\DeliveryDate\Flagger;
 use Performant\DeliveryDate\Settings;
 use WC_Order;
 
@@ -191,6 +192,9 @@ final class Display {
 		$html = esc_html( (string) wp_date( Settings::date_format(), $noon ? $noon->getTimestamp() : 0, new DateTimeZone( 'UTC' ) ) );
 		if ( 'pickup' === $saved['choice'] ) {
 			$html .= '<br>' . esc_html__( 'Pickup', 'performant-delivery-date-for-woocommerce' );
+		}
+		if ( Flagger::is_flagged( $order ) ) {
+			$html .= '<br><span class="perfdd-flag">' . esc_html__( 'Date no longer open', 'performant-delivery-date-for-woocommerce' ) . '</span>';
 		}
 		return $html;
 	}
