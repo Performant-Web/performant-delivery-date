@@ -7,8 +7,10 @@
 
 namespace Performant\DeliveryDate\Tests;
 
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Performant\DeliveryDate\Lifecycle;
 use Performant\DeliveryDate\Plugin;
+use Performant\DeliveryDate\Requirements;
 use WP_UnitTestCase;
 
 /**
@@ -43,6 +45,29 @@ class LifecycleTest extends WP_UnitTestCase {
 		set_current_screen( 'dashboard' );
 		$this->expectOutputString( '' );
 		Lifecycle::render_notice();
+	}
+
+	/**
+	 * WooCommerce's features controller lists the plugin as compatible with HPOS and block checkout (SPEC §14).
+	 * FeaturesUtil::get_compatible_plugins_for_feature() is WooCommerce's public reader, valid after woocommerce_init.
+	 */
+	public function test_plugin_declares_hpos_and_block_checkout_compatibility() {
+		$basename = plugin_basename( PERFDD_FILE );
+		foreach ( array( 'custom_order_tables', 'cart_checkout_blocks' ) as $feature ) {
+			$declared = FeaturesUtil::get_compatible_plugins_for_feature( $feature );
+			$this->assertContains( $basename, $declared['compatible'], "Not declared compatible with {$feature}." );
+		}
+	}
+
+	/**
+	 * Without WooCommerce the plugin stays inert (SPEC §14): the requirement is unmet, and with WooCommerce
+	 * loaded boot wires the normal path and no notice.
+	 */
+	public function test_boot_takes_the_full_path_only_when_woocommerce_is_ready() {
+		$this->assertNotEmpty( Requirements::woocommerce_unmet( null ) );
+		$this->assertTrue( Lifecycle::ready() );
+		$this->assertFalse( has_action( 'admin_notices', array( Lifecycle::class, 'render_notice' ) ) );
+		$this->assertGreaterThanOrEqual( 1, did_action( 'perfdd_loaded' ) );
 	}
 
 	public function test_boot_writes_no_options() {
