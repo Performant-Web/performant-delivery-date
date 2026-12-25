@@ -1,0 +1,471 @@
+{
+	"examples": [
+		{
+			"id": "W1",
+			"what": "lead time 0",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-01T10:00:00-05:00",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5
+						],
+						"closed": [],
+						"lead": 0,
+						"cutoff": "",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2027-03-01",
+						"earliest": "2027-03-01",
+						"latest": "2027-04-30",
+						"first": [
+							"2027-03-01",
+							"2027-03-02"
+						],
+						"count": 45
+					}
+				}
+			]
+		},
+		{
+			"id": "W2",
+			"what": "lead time 1",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-01T10:00:00-05:00",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5
+						],
+						"closed": [],
+						"lead": 1,
+						"cutoff": "",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2027-03-01",
+						"earliest": "2027-03-02",
+						"latest": "2027-04-30",
+						"first": [
+							"2027-03-02",
+							"2027-03-03"
+						],
+						"count": 44
+					}
+				}
+			]
+		},
+		{
+			"id": "W3",
+			"what": "lead time 3",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-01T10:00:00-05:00",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5
+						],
+						"closed": [],
+						"lead": 3,
+						"cutoff": "",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2027-03-01",
+						"earliest": "2027-03-04",
+						"latest": "2027-04-30",
+						"first": [
+							"2027-03-04",
+							"2027-03-05",
+							"2027-03-08"
+						],
+						"count": 42
+					}
+				}
+			]
+		},
+		{
+			"id": "W4",
+			"what": "cut-off at the limit",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-01T14:00:00-05:00",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5
+						],
+						"closed": [],
+						"lead": 1,
+						"cutoff": "14:00",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2027-03-02",
+						"earliest": "2027-03-03",
+						"latest": "2027-05-01",
+						"first": [
+							"2027-03-03",
+							"2027-03-04"
+						],
+						"count": 43
+					}
+				}
+			]
+		},
+		{
+			"id": "W5",
+			"what": "cut-off just before",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-01T13:59:00-05:00",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5
+						],
+						"closed": [],
+						"lead": 1,
+						"cutoff": "14:00",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2027-03-01",
+						"earliest": "2027-03-02",
+						"latest": "2027-04-30",
+						"first": [
+							"2027-03-02",
+							"2027-03-03"
+						],
+						"count": 44
+					}
+				}
+			]
+		},
+		{
+			"id": "W6",
+			"what": "closed range across the new year, every year",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2028-12-22T10:00:00-05:00",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5
+						],
+						"closed": [
+							{
+								"from": "2027-12-24",
+								"to": "2028-01-02",
+								"yearly": true
+							}
+						],
+						"lead": 1,
+						"cutoff": "",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2028-12-22",
+						"earliest": "2029-01-03",
+						"latest": "2029-02-20",
+						"first": [
+							"2029-01-03",
+							"2029-01-04"
+						],
+						"count": 35
+					}
+				}
+			]
+		},
+		{
+			"id": "W7",
+			"what": "every-year 29 February, leap year",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2028-02-28T10:00:00-05:00",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5,
+							6,
+							7
+						],
+						"closed": [
+							{
+								"from": "2028-02-29",
+								"to": "",
+								"yearly": true
+							}
+						],
+						"lead": 1,
+						"cutoff": "",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2028-02-28",
+						"earliest": "2028-03-01",
+						"latest": "2028-04-28",
+						"first": [
+							"2028-03-01",
+							"2028-03-02"
+						],
+						"count": 59
+					}
+				}
+			]
+		},
+		{
+			"id": "W8",
+			"what": "every-year 29 February, normal year",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-02-27T10:00:00-05:00",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5,
+							6,
+							7
+						],
+						"closed": [
+							{
+								"from": "2028-02-29",
+								"to": "",
+								"yearly": true
+							}
+						],
+						"lead": 1,
+						"cutoff": "",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2027-02-27",
+						"earliest": "2027-02-28",
+						"latest": "2027-04-28",
+						"first": [
+							"2027-02-28",
+							"2027-03-01"
+						],
+						"count": 60
+					}
+				}
+			]
+		},
+		{
+			"id": "W9",
+			"what": "spring daylight-saving change",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-13T23:30:00-05:00",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5,
+							6,
+							7
+						],
+						"closed": [],
+						"lead": 1,
+						"cutoff": "",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2027-03-13",
+						"earliest": "2027-03-14",
+						"latest": "2027-05-12",
+						"first": [
+							"2027-03-14",
+							"2027-03-15",
+							"2027-03-16"
+						],
+						"count": 60
+					}
+				}
+			]
+		},
+		{
+			"id": "W10",
+			"what": "autumn daylight-saving change",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-11-06T23:30:00-04:00",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5,
+							6,
+							7
+						],
+						"closed": [],
+						"lead": 1,
+						"cutoff": "",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2027-11-06",
+						"earliest": "2027-11-07",
+						"latest": "2028-01-05",
+						"first": [
+							"2027-11-07",
+							"2027-11-08"
+						],
+						"count": 60
+					}
+				}
+			]
+		},
+		{
+			"id": "W11",
+			"what": "store zone behind and ahead of UTC as UTC midnight passes",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-02T00:30:00Z",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5
+						],
+						"closed": [],
+						"lead": 0,
+						"cutoff": "",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2027-03-01",
+						"earliest": "2027-03-01",
+						"latest": "2027-04-30",
+						"first": [
+							"2027-03-01",
+							"2027-03-02"
+						],
+						"count": 45
+					}
+				},
+				{
+					"tz": "Asia/Tokyo",
+					"moment": "2027-03-01T23:30:00Z",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5
+						],
+						"closed": [],
+						"lead": 0,
+						"cutoff": "",
+						"max_days": 60
+					},
+					"expect": {
+						"status": "ok",
+						"day_zero": "2027-03-02",
+						"earliest": "2027-03-02",
+						"latest": "2027-05-01",
+						"first": [
+							"2027-03-02",
+							"2027-03-03"
+						],
+						"count": 44
+					}
+				}
+			]
+		},
+		{
+			"id": "W12",
+			"what": "no open day",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-01T10:00:00-05:00",
+					"rules": {
+						"open_days": [
+							1,
+							2,
+							3,
+							4,
+							5
+						],
+						"closed": [
+							{
+								"from": "2027-03-01",
+								"to": "2028-02-29",
+								"yearly": false
+							}
+						],
+						"lead": 0,
+						"cutoff": "",
+						"max_days": 120
+					},
+					"expect": {
+						"status": "no_date",
+						"day_zero": "2027-03-01",
+						"earliest": "2028-03-01",
+						"latest": "2027-06-29",
+						"first": [],
+						"count": 0
+					}
+				}
+			]
+		}
+	]
+}
