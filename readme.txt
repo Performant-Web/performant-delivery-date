@@ -20,4 +20,5 @@ Performant Delivery Date for WooCommerce is in development and not yet released.
 * Classic checkout: a delivery or pickup date list in the order summary, which follows a shipping method or cart change, and the chosen date is checked again when the order is placed.
 * Block checkout (server side): the date field is registered with WooCommerce's additional checkout fields, the cart's offered dates are in the Store API cart (extensions.perfdd), and the chosen date is checked again when the order is placed.
 * Block checkout: a small script (checkout page only) shows only the cart's dates, the delivery or pickup label, the help text and the first date preselected, and follows shipping method and cart changes.
+* The chosen date is shown on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails (the customer's and the admin's).
 * Needs WooCommerce 10.7 or newer. When WooCommerce is missing or older, the plugin does nothing and shows a notice on the Plugins screen.
