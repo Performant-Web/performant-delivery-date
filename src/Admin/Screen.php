@@ -7,9 +7,12 @@
 
 namespace Performant\DeliveryDate\Admin;
 
+use DateTimeImmutable;
 use DateTimeZone;
+use Performant\DeliveryDate\Calendar;
 use Performant\DeliveryDate\ClosedDates;
 use Performant\DeliveryDate\Plugin;
+use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
 
 /**
@@ -132,8 +135,125 @@ final class Screen {
 				</table>
 				<?php submit_button( __( 'Save changes', 'performant-delivery-date-for-woocommerce' ) ); ?>
 			</form>
+			<?php self::render_check(); ?>
 		</div>
 		<?php
+	}
+
+	/**
+	 * The "Check a date" section: a GET form that only reads and records nothing (SPEC F8).
+	 */
+	public static function render_check(): void {
+		if ( ! current_user_can( Plugin::capability() ) ) {
+			return;
+		}
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- reads only, stores nothing; the page checks the capability.
+		$asked  = isset( $_GET['perfdd_check'] );
+		$choice = isset( $_GET['choice'] ) && 'pickup' === sanitize_key( wp_unslash( (string) $_GET['choice'] ) ) ? 'pickup' : 'delivery';
+		$lead   = isset( $_GET['lead'] ) ? trim( sanitize_text_field( wp_unslash( (string) $_GET['lead'] ) ) ) : (string) Settings::get( 'delivery_lead' );
+		$at     = isset( $_GET['at'] ) ? sanitize_text_field( wp_unslash( (string) $_GET['at'] ) ) : '';
+		// phpcs:enable
+		if ( '' === $at ) {
+			$at = ( new DateTimeImmutable( 'now', wp_timezone() ) )->format( 'Y-m-d\TH:i' );
+		}
+		echo '<h2>' . esc_html__( 'Check a date', 'performant-delivery-date-for-woocommerce' ) . '</h2>';
+		echo '<form method="get" action="admin.php" id="perfdd-check"><input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '" /><input type="hidden" name="perfdd_check" value="1" /><table class="form-table" role="presentation">';
+		echo '<tr><th scope="row"><label for="perfdd-check-choice">' . esc_html__( 'Choice', 'performant-delivery-date-for-woocommerce' ) . '</label></th><td><select id="perfdd-check-choice" name="choice"><option value="delivery"' . selected( $choice, 'delivery', false ) . '>' . esc_html__( 'Delivery', 'performant-delivery-date-for-woocommerce' ) . '</option><option value="pickup"' . selected( $choice, 'pickup', false ) . '>' . esc_html__( 'Pickup', 'performant-delivery-date-for-woocommerce' ) . '</option></select></td></tr>';
+		echo '<tr><th scope="row"><label for="perfdd-check-lead">' . esc_html__( 'Lead time (business days)', 'performant-delivery-date-for-woocommerce' ) . '</label></th><td><input type="number" id="perfdd-check-lead" name="lead" min="0" max="60" value="' . esc_attr( $lead ) . '" class="small-text" /></td></tr>';
+		/* translators: %s: time zone name, for example Europe/Berlin. */
+		$moment_label = sprintf( __( 'Moment (store time, %s)', 'performant-delivery-date-for-woocommerce' ), wp_timezone_string() );
+		echo '<tr><th scope="row"><label for="perfdd-check-at">' . esc_html( $moment_label ) . '</label></th><td><input type="datetime-local" id="perfdd-check-at" name="at" value="' . esc_attr( $at ) . '" /></td></tr></table>';
+		submit_button( __( 'Check', 'performant-delivery-date-for-woocommerce' ), 'secondary', '', false );
+		echo '</form>';
+		if ( $asked ) {
+			self::render_check_result( $choice, $lead, $at );
+		}
+	}
+
+	/**
+	 * Check the input and print the result or the message.
+	 *
+	 * @param string $choice 'delivery' or 'pickup'.
+	 * @param string $lead   The lead as typed.
+	 * @param string $at     The moment as typed.
+	 */
+	private static function render_check_result( string $choice, string $lead, string $at ): void {
+		echo '<div id="perfdd-check-result">';
+		$moment = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i', $at, wp_timezone() );
+		if ( false === $moment ) {
+			$moment = DateTimeImmutable::createFromFormat( '!Y-m-d\TH:i:s', $at, wp_timezone() );
+		}
+		if ( ! preg_match( '/^(0|[1-9]\d?)$/', $lead ) || (int) $lead > 60 ) {
+			echo '<p>' . esc_html__( 'Enter a lead time from 0 to 60 business days.', 'performant-delivery-date-for-woocommerce' ) . '</p>';
+		} elseif ( false === $moment ) {
+			echo '<p>' . esc_html__( 'Enter a date and time.', 'performant-delivery-date-for-woocommerce' ) . '</p>';
+		} else {
+			$rules = Rules::calendar_rules( $choice, (int) $lead );
+			self::print_explained( Calendar::explain( $moment, wp_timezone(), $rules ), (string) $rules['cutoff'] );
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * Print what explain() found.
+	 *
+	 * @param array<string,mixed> $r      The explain() result.
+	 * @param string              $cutoff The cut-off, HH:MM, or ''.
+	 */
+	private static function print_explained( array $r, string $cutoff ): void {
+		$domain = 'performant-delivery-date-for-woocommerce';
+		if ( $r['cutoff_passed'] ) {
+			/* translators: 1: the cut-off time, 2: the date counting starts on. */
+			echo '<p>' . esc_html( sprintf( __( 'The cut-off (%1$s) had passed, so counting starts on %2$s.', 'performant-delivery-date-for-woocommerce' ), $cutoff, self::show_date( $r['day_zero'] ) ) ) . '</p>';
+		}
+		if ( 'ok' === $r['status'] ) {
+			/* translators: %s: a date. */
+			echo '<p><strong>' . esc_html( sprintf( __( 'Earliest date: %s', 'performant-delivery-date-for-woocommerce' ), self::show_date( $r['earliest'] ) ) ) . '</strong></p>';
+			echo '<p>' . esc_html__( 'Next offered dates:', 'performant-delivery-date-for-woocommerce' ) . '</p>' . self::date_list( $r['first'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in date_list().
+		}
+		if ( $r['skipped'] ) {
+			$items = array();
+			foreach ( $r['skipped'] as $skip ) {
+				/* translators: %s: a date. */
+				$format  = 'weekday' === $skip['reason'] ? __( '%s (closed weekday)', 'performant-delivery-date-for-woocommerce' ) : __( '%s (closed date)', 'performant-delivery-date-for-woocommerce' );
+				$items[] = sprintf( $format, self::show_date( $skip['date'] ) );
+			}
+			echo '<p>' . esc_html__( 'Not counted:', 'performant-delivery-date-for-woocommerce' ) . '</p>' . self::date_list( $items, false ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in date_list().
+		}
+		if ( 'no_date' === $r['status'] ) {
+			/* translators: 1: day zero, 2: the latest date. */
+			echo '<p>' . esc_html( sprintf( __( 'No date can be offered between %1$s and %2$s. The field would not be required, and orders would go through without a date.', 'performant-delivery-date-for-woocommerce' ), self::show_date( $r['day_zero'] ), self::show_date( $r['latest'] ) ) );
+			if ( null !== $r['earliest'] ) {
+				/* translators: %s: a date. */
+				echo ' ' . esc_html( sprintf( __( 'The next open day is %s.', 'performant-delivery-date-for-woocommerce' ), self::show_date( $r['earliest'] ) ) );
+			}
+			echo '</p>';
+		}
+	}
+
+	/**
+	 * A list of dates (formatted when $format) as escaped HTML.
+	 *
+	 * @param string[] $items  Y-m-d dates, or ready text.
+	 * @param bool     $format Whether the items are Y-m-d dates to format.
+	 */
+	private static function date_list( array $items, bool $format = true ): string {
+		$html = '<ul class="ul-disc">';
+		foreach ( $items as $item ) {
+			$html .= '<li>' . esc_html( $format ? self::show_date( $item ) : $item ) . '</li>';
+		}
+		return $html . '</ul>';
+	}
+
+	/**
+	 * A date as "Thursday, March 4, 2027", never shifted by a time zone.
+	 *
+	 * @param string $ymd Date as Y-m-d.
+	 */
+	private static function show_date( string $ymd ): string {
+		$utc = new DateTimeZone( 'UTC' );
+		$ts  = (int) ( new DateTimeImmutable( $ymd . ' 12:00:00', $utc ) )->format( 'U' );
+		return wp_date( 'l', $ts, $utc ) . ', ' . wp_date( Settings::date_format(), $ts, $utc );
 	}
 
 	/**

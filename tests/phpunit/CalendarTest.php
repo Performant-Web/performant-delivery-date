@@ -125,4 +125,65 @@ class CalendarTest extends TestCase {
 			$this->assertStringNotContainsString( $needle, $src );
 		}
 	}
+
+	public function test_explain_cutoff_passed_and_first_five() {
+		$r = Calendar::explain( $this->local( '2027-03-01 15:00' ), $this->tz(), $this->rules( array( 'cutoff' => '14:00' ) ) );
+		$this->assertTrue( $r['cutoff_passed'] );
+		$this->assertSame( '2027-03-01 15:00', $r['store_time'] );
+		$this->assertSame( '2027-03-02', $r['day_zero'] );
+		$this->assertSame( '2027-03-03', $r['earliest'] );
+		$this->assertSame( array( '2027-03-03', '2027-03-04', '2027-03-05', '2027-03-08', '2027-03-09' ), $r['first'] );
+		$this->assertSame( array(), $r['skipped'] );
+	}
+
+	public function test_explain_skipped_weekdays_and_closed() {
+		$moment = $this->local( '2027-03-05 10:00' );
+		$r      = Calendar::explain( $moment, $this->tz(), $this->rules( array( 'lead' => 3 ) ) );
+		$this->assertFalse( $r['cutoff_passed'] );
+		$this->assertSame( '2027-03-10', $r['earliest'] );
+		$this->assertSame(
+			array(
+				array(
+					'date'   => '2027-03-06',
+					'reason' => 'weekday',
+				),
+				array(
+					'date'   => '2027-03-07',
+					'reason' => 'weekday',
+				),
+			),
+			$r['skipped']
+		);
+
+		$closed = array(
+			array(
+				'from'   => '2027-03-09',
+				'to'     => '',
+				'yearly' => false,
+			),
+		);
+		$rules  = $this->rules(
+			array(
+				'lead'   => 3,
+				'closed' => $closed,
+			)
+		);
+		$r      = Calendar::explain( $moment, $this->tz(), $rules );
+		$this->assertSame( '2027-03-11', $r['earliest'] );
+		$this->assertSame( array( '2027-03-06', '2027-03-07', '2027-03-09' ), array_column( $r['skipped'], 'date' ) );
+		$this->assertSame( 'closed', $r['skipped'][2]['reason'] );
+	}
+
+	public function test_explain_everything_closed_is_bounded() {
+		$closed = array(
+			array(
+				'from'   => '2027-01-01',
+				'to'     => '2027-12-31',
+				'yearly' => true,
+			),
+		);
+		$r      = Calendar::explain( $this->local( '2027-03-01 10:00' ), $this->tz(), $this->rules( array( 'closed' => $closed ) ) );
+		$this->assertSame( 'no_date', $r['status'] );
+		$this->assertCount( 60, $r['skipped'] );
+	}
 }
