@@ -41,6 +41,7 @@ class BlocksTest extends WP_UnitTestCase {
 		}
 		$this->fields = Package::container()->get( CheckoutFields::class );
 		$this->fields->deregister_checkout_field( Blocks::FIELD );
+		$this->fields->deregister_checkout_field( Blocks::SLOT_FIELD );
 		WC()->initialize_session();
 		WC()->initialize_cart();
 		delete_option( 'perfdd_settings' );
@@ -65,6 +66,7 @@ class BlocksTest extends WP_UnitTestCase {
 		update_option( 'timezone_string', '' );
 		if ( $this->fields ) {
 			$this->fields->deregister_checkout_field( Blocks::FIELD );
+			$this->fields->deregister_checkout_field( Blocks::SLOT_FIELD );
 		}
 		Rules::reset();
 		Validator::reset();
@@ -154,6 +156,121 @@ class BlocksTest extends WP_UnitTestCase {
 		$data = $this->cart_extension();
 		// Open days after Tue 2 March: Wed 3, Thu 4, Fri 5, Sat 6, (Sunday closed) Mon 8.
 		$this->assertSame( '2027-03-08', $data['dates'][0]['value'] );
+	}
+
+	/**
+	 * Slot settings: delivery windows (one starts before the store time) and pickup windows.
+	 *
+	 * @param array<string,mixed> $extra Settings to override.
+	 */
+	private function slot_settings( array $extra = array() ) {
+		$this->settings(
+			array_merge(
+				array(
+					'ask_slot'       => 'optional',
+					'delivery_slots' => "08:00-10:00\n12:00-14:00",
+					'pickup_slots'   => '16:00-18:00',
+				),
+				$extra
+			)
+		);
+	}
+
+	public function test_slot_field_lists_every_window_of_both_choices() {
+		$this->slot_settings();
+		Blocks::setup();
+
+		$field = $this->fields->get_additional_fields()[ Blocks::SLOT_FIELD ] ?? null;
+		$this->assertNotNull( $field );
+		$this->assertSame( 'select', $field['type'] );
+		$this->assertFalse( $field['required'] );
+		$this->assertSame( 'Time', $field['label'] );
+		$this->assertSame( array( '08:00-10:00', '12:00-14:00', '16:00-18:00' ), array_column( $field['options'], 'value' ) );
+		$this->assertArrayNotHasKey( 'slot_field', (array) get_option( 'perfdd_status', array() ) );
+	}
+
+	public function test_slot_field_is_absent_when_slots_are_off() {
+		$this->settings();
+		$this->product();
+		Blocks::setup();
+
+		$this->assertArrayNotHasKey( Blocks::SLOT_FIELD, $this->fields->get_additional_fields() );
+		$data = $this->cart_extension();
+		$this->assertSame( 'off', $data['slot_ask'] );
+		$this->assertArrayNotHasKey( 'slots', $data );
+		$this->assertArrayNotHasKey( 'slot_windows', $data );
+	}
+
+	public function test_store_api_lists_per_date_only_the_windows_offered_that_day() {
+		$this->slot_settings( array( 'delivery_lead' => '0' ) );
+		$this->product();
+
+		$data = $this->cart_extension();
+		$this->assertSame( 'optional', $data['slot_ask'] );
+		$names = static function ( array $data, string $ymd ): array {
+			return array_map(
+				static function ( $i ) use ( $data ) {
+					return $data['slot_windows'][ $i ]['value'];
+				},
+				$data['slot_sets'][ $data['slots'][ $ymd ] ]
+			);
+		};
+		$this->assertSame( array( '12:00-14:00' ), $names( $data, '2027-03-02' ), 'Today at 10:00: the 08:00 window has started.' );
+		$this->assertSame( array( '08:00-10:00', '12:00-14:00' ), $names( $data, '2027-03-03' ) );
+		$this->assertCount( count( $data['dates'] ), $data['slots'], 'Only offered dates.' );
+	}
+
+	public function test_slot_data_stays_small_with_12_windows_and_60_dates() {
+		$lines = array();
+		for ( $h = 6; $h < 18; $h++ ) {
+			$lines[] = sprintf( '%02d:00-%02d:30', $h, $h );
+		}
+		$this->settings(
+			array(
+				'delivery_days' => array( 1, 2, 3, 4, 5, 6, 7 ),
+				'max_days'      => '60',
+			)
+		);
+		$this->product();
+		$off = strlen( wp_json_encode( $this->cart_extension() ) );
+		$this->settings(
+			array(
+				'ask_slot'       => 'optional',
+				'delivery_slots' => implode( "\n", $lines ),
+			)
+		);
+		Rules::reset();
+		$on = strlen( wp_json_encode( $this->cart_extension() ) );
+		$this->assertLessThanOrEqual( 2048, $on - $off );
+	}
+
+	/**
+	 * Posted block checkout fields.
+	 *
+	 * @param string $date The date.
+	 * @param string $slot The window.
+	 * @return array<string,string>
+	 */
+	private function posted( string $date, string $slot ): array {
+		return array(
+			Blocks::FIELD      => $date,
+			Blocks::SLOT_FIELD => $slot,
+		);
+	}
+
+	public function test_location_check_refuses_a_window_that_is_not_offered() {
+		$this->slot_settings();
+		$this->product();
+		Blocks::setup();
+		$refused = 'That time is no longer available. Please choose another time.';
+
+		$errors = new WP_Error();
+		do_action( 'woocommerce_blocks_validate_location_order_fields', $errors, $this->posted( '2027-03-03', '16:00-18:00' ), 'other' );
+		$this->assertContains( $refused, $errors->get_error_messages(), 'A pickup window is not offered to a delivery cart.' );
+
+		$errors = new WP_Error();
+		do_action( 'woocommerce_blocks_validate_location_order_fields', $errors, $this->posted( '2027-03-03', '12:00-14:00' ), 'other' );
+		$this->assertFalse( $errors->has_errors() );
 	}
 
 	/**
