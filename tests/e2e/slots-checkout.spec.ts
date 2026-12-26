@@ -40,20 +40,6 @@ async function writeForm( page: Page, state: FormState ): Promise< void > {
 	await expect( page.getByText( 'Settings saved.' ) ).toBeVisible();
 }
 
-/** Today's calendar date in UTC, from the server's Date header on the checkout response (never the test runner's clock). */
-function serverToday( response: { headers(): Record< string, string > } | null ): string {
-	const header = response?.headers()[ 'date' ];
-	if ( ! header ) {
-		throw new Error( 'The checkout response has no Date header to take today from' );
-	}
-	return new Date( header ).toISOString().slice( 0, 10 );
-}
-
-/** Calendar date arithmetic on a YYYY-MM-DD string, in UTC. */
-function addDays( day: string, offsetDays: number ): string {
-	return new Date( Date.parse( `${ day }T00:00:00Z` ) + offsetDays * 86_400_000 ).toISOString().slice( 0, 10 );
-}
-
 test.describe( 'classic checkout time windows', () => {
 	let requestUtils: RequestUtils;
 	let pageId = 0;
@@ -119,7 +105,7 @@ test.describe( 'classic checkout time windows', () => {
 		await requestUtils.rest( { method: 'POST', path: '/wc-admin/options', data: { woocommerce_coming_soon: comingSoon } } );
 	} );
 
-		test( 'a guest picks a window and orders; a forged window is refused', async ( { page, browser } ) => {
+	test( 'a guest picks a window and orders; a forged window is refused', async ( { page, browser } ) => {
 		saved = await readForm( page );
 		await page.getByLabel( 'Ask for a date' ).selectOption( 'delivery' );
 		await page.getByLabel( 'Ask for a time window' ).selectOption( 'optional' );
@@ -145,11 +131,9 @@ test.describe( 'classic checkout time windows', () => {
 		await shop.locator( '#billing_postcode' ).fill( '94103' );
 		await shop.locator( '#billing_phone' ).fill( '5555550100' );
 		await shop.locator( '#billing_email' ).fill( 'guest@example.com' );
-		const cod = shop.locator( '#payment_method_cod' );
-		if ( await cod.isVisible() ) {
-			await cod.check();
-			test.info().annotations.push( { type: 'branch', description: 'cod checked' } );
-		}
+		// COD is enabled in beforeAll and is the only gateway, so WooCommerce renders its radio hidden
+		// and already checked. Assert that state rather than branching on visibility.
+		await expect( shop.locator( '#payment_method_cod' ) ).toBeChecked();
 
 		// Forge a window that is not in the list, through the form itself.
 		await shop.locator( '#perfdd_slot' ).evaluate( ( select ) => {
@@ -297,11 +281,10 @@ test.describe( 'block checkout time windows', () => {
 			test.info().annotations.push( { type: 'branch', description: 'state selected' } );
 		}
 		await address.getByLabel( /ZIP Code|Postcode|Postal code/ ).fill( '94103' );
+		// COD is enabled in beforeAll, so its absence is a failure, not a branch to skip.
 		const cod = shop.getByRole( 'radio', { name: /Cash on delivery/ } );
-		if ( await cod.isVisible() ) {
-			await cod.check();
-			test.info().annotations.push( { type: 'branch', description: 'cod checked' } );
-		}
+		await expect( cod ).toBeVisible();
+		await cod.check();
 		await expect( slot ).toHaveValue( '09:00-12:00' );
 		await shop.getByRole( 'button', { name: 'Place Order' } ).click();
 		await expect( shop ).toHaveURL( /order-received/, { timeout: 30_000 } );
