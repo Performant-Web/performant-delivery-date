@@ -131,4 +131,66 @@ class SettingsTest extends WP_UnitTestCase {
 		$this->assertSame( 'both', $all['ask'] );
 		$this->assertArrayNotHasKey( 'extra', $all );
 	}
+
+	public function test_slot_defaults_and_v01_option() {
+		$d = Settings::defaults();
+		$this->assertSame( 'off', $d['ask_slot'] );
+		$this->assertSame( array(), $d['delivery_slots'] );
+		$this->assertSame( array(), $d['pickup_slots'] );
+		update_option( 'perfdd_settings', array( 'max_days' => 30 ) );
+		$this->assertSame( 'off', Settings::get( 'ask_slot' ) );
+		$this->assertSame( array(), Settings::get( 'delivery_slots' ) );
+	}
+
+	public function test_unreadable_stored_slots_read_as_none() {
+		update_option(
+			'perfdd_settings',
+			array(
+				'delivery_slots' => 'nonsense',
+				'pickup_slots'   => array( array( 'from' => '09:00' ) ),
+			)
+		);
+		$this->assertSame( array(), Settings::get( 'delivery_slots' ) );
+		$this->assertSame( array(), Settings::get( 'pickup_slots' ) );
+	}
+
+	public function test_slots_save_and_bad_line_keeps_earlier_list() {
+		$errors = Settings::save(
+			array(
+				'ask_slot'       => 'optional',
+				'delivery_days'  => array( '1', '2', '3', '4', '5' ),
+				'pickup_days'    => array( '1' ),
+				'delivery_slots' => "09:00-12:00 Mon,Tue\n13:00-16:00",
+			)
+		);
+		$this->assertSame( array(), $errors );
+		$this->assertSame( 'optional', Settings::get( 'ask_slot' ) );
+		$saved = Settings::get( 'delivery_slots' );
+		$this->assertCount( 2, $saved );
+		$this->assertSame( array( 1, 2 ), $saved[0]['days'] );
+
+		$errors = Settings::save( array( 'delivery_slots' => "08:00-09:00\n12:00-09:00" ) );
+		$this->assertSame( 'Line 2: the start must be before the end.', $errors['delivery_slots'] );
+		$this->assertSame( $saved, Settings::get( 'delivery_slots' ) );
+	}
+
+	public function test_sunday_slot_is_accepted_when_the_same_save_opens_sunday() {
+		$errors = Settings::save( array( 'delivery_slots' => '09:00-12:00 Sun' ) );
+		$this->assertSame( 'Line 1: Sunday is closed for delivery.', $errors['delivery_slots'] );
+		$errors = Settings::save(
+			array(
+				'delivery_days'  => array( '1', '7' ),
+				'pickup_days'    => array( '1' ),
+				'delivery_slots' => '09:00-12:00 Sun',
+			)
+		);
+		$this->assertSame( array(), $errors );
+		$this->assertSame( array( 7 ), Settings::get( 'delivery_slots' )[0]['days'] );
+	}
+
+	public function test_bad_ask_slot_is_refused() {
+		$errors = Settings::save( array( 'ask_slot' => 'maybe' ) );
+		$this->assertArrayHasKey( 'ask_slot', $errors );
+		$this->assertSame( 'off', Settings::get( 'ask_slot' ) );
+	}
 }
