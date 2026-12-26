@@ -206,15 +206,22 @@ class ScreenTest extends WP_UnitTestCase {
 	}
 
 	public function test_header_prints_under_the_title_and_missing_orders_are_listed() {
+		add_filter( 'perfdd_now', static fn() => new \DateTimeImmutable( '2027-03-01 10:00', wp_timezone() ) );
+		\Performant\DeliveryDate\Rules::reset();
 		$this->login( 'administrator' );
 		update_option(
 			'perfdd_status',
 			array(
 				'missing' => array(
 					array(
+						'order'  => 78,
+						'reason' => 'not_loaded',
+						'at'     => '2027-02-27',
+					),
+					array(
 						'order'  => 77,
 						'reason' => 'no_date',
-						'at'     => gmdate( 'Y-m-d' ),
+						'at'     => '2027-02-28',
 					),
 				),
 			)
@@ -223,10 +230,14 @@ class ScreenTest extends WP_UnitTestCase {
 		Screen::render();
 		$html = ob_get_clean();
 		delete_option( 'perfdd_status' );
+		remove_all_filters( 'perfdd_now' );
+		\Performant\DeliveryDate\Rules::reset();
 		$this->assertMatchesRegularExpression( '/<\/h1>\s*<div class="notice inline[^"]*" data-perfdd-notice>/', $html );
 		$this->assertStringContainsString( 'id="perfdd-missing"', $html );
 		$this->assertStringContainsString( '#77', $html );
 		$this->assertStringContainsString( 'No date was available', $html );
+		$this->assertStringContainsString( 'The field did not load', $html );
+		$this->assertLessThan( strpos( $html, '#78' ), strpos( $html, '#77' ) );
 	}
 
 	/**

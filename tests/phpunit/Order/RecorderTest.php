@@ -448,16 +448,53 @@ class RecorderTest extends WP_UnitTestCase {
 				continue;
 			}
 			++$checked;
-			if ( 'Lifecycle.php' === $file->getFilename() ) {
-				continue; // Uninstall deletes our own order meta in one bounded query (SPEC §14).
-			}
 			$code = (string) $file->openFile()->fread( max( 1, $file->getSize() ) );
-			if ( false === strpos( $code, '$wpdb' ) ) {
-				continue;
-			}
-			$this->assertDoesNotMatchRegularExpression( '/(posts|postmeta|wc_orders|wc_orders_meta)\b/', $code, $file->getPathname() );
+			$this->assertFalse( $this->has_direct_order_query( $file->getFilename(), $code ), $file->getPathname() );
 		}
 		$this->assertGreaterThan( 5, $checked );
+	}
+
+	/**
+	 * Whether a source file queries the order tables directly. Lifecycle.php is exempt only inside
+	 * its uninstall method (SPEC §14): WooCommerce may be inactive then, so there is no API to call.
+	 * That exemption takes the method's doc comment too, which names the tables in prose.
+	 *
+	 * @param string $filename The file's name.
+	 * @param string $code     The file's source.
+	 * @return bool
+	 */
+	private function has_direct_order_query( string $filename, string $code ): bool {
+		if ( 'Lifecycle.php' === $filename ) {
+			$code = (string) preg_replace( '/(^\t\/\*\*(?:(?!\*\/).)*\*\/\n)?^[^\n]*function delete_order_meta\(.*?^\t\}$\n?/ms', '', $code );
+		}
+		if ( false === strpos( $code, '$wpdb' ) ) {
+			return false;
+		}
+		return 1 === preg_match( '/(posts|postmeta|wc_orders|wc_orders_meta)\b/', $code );
+	}
+
+	public function test_direct_query_scan_still_sees_lifecycle() {
+		$code = implode(
+			"\n",
+			array(
+				'<?php',
+				'final class Lifecycle {',
+				"\tprivate static function delete_order_meta() {",
+				"\t\tglobal \$wpdb;",
+				"\t\t\$wpdb->delete( \$wpdb->prefix . 'wc_orders_meta', array( 'meta_key' => 'x' ) );",
+				"\t}",
+				'',
+				"\tprivate static function sneak() {",
+				"\t\tglobal \$wpdb;",
+				"\t\t\$wpdb->get_results( \"SELECT * FROM {\$wpdb->prefix}wc_orders\" );",
+				"\t}",
+				'}',
+				'',
+			)
+		);
+		$this->assertTrue( $this->has_direct_order_query( 'Lifecycle.php', $code ) );
+		$uninstall_only = implode( "\n", array_slice( explode( "\n", $code ), 0, 6 ) ) . "\n}\n";
+		$this->assertFalse( $this->has_direct_order_query( 'Lifecycle.php', $uninstall_only ) );
 	}
 
 	/**
