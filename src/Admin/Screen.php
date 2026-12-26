@@ -17,6 +17,7 @@ use Performant\DeliveryDate\Flagger;
 use Performant\DeliveryDate\Plugin;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
+use Performant\DeliveryDate\Slots;
 use Performant\DeliveryDate\Status;
 
 /**
@@ -28,6 +29,15 @@ final class Screen {
 	public const ACTION = 'perfdd_save_settings';
 
 	private const EXTRA_ROWS = 5;
+	private const DAY_ABBR   = array(
+		1 => 'mon',
+		2 => 'tue',
+		3 => 'wed',
+		4 => 'thu',
+		5 => 'fri',
+		6 => 'sat',
+		7 => 'sun',
+	);
 
 	/**
 	 * The page's hook suffix, once the menu is added; the diagnostics script loads only there.
@@ -39,12 +49,13 @@ final class Screen {
 	/**
 	 * Messages for the current render: settings errors, closed-date errors and posted rows.
 	 *
-	 * @var array{settings:array<string,string>,closed:array<int|string,string>,rows:?array<int|string,mixed>}
+	 * @var array{settings:array<string,string>,closed:array<int|string,string>,rows:?array<int|string,mixed>,posted:array<string,string>}
 	 */
 	private static array $messages = array(
 		'settings' => array(),
 		'closed'   => array(),
 		'rows'     => null,
+		'posted'   => array(),
 	);
 
 	/**
@@ -102,6 +113,7 @@ final class Screen {
 					'settings' => $settings_errors,
 					'closed'   => $closed_errors,
 					'rows'     => $closed_errors ? $rows : null,
+					'posted'   => self::refused_slot_text( $settings, $settings_errors ),
 				),
 				MINUTE_IN_SECONDS
 			);
@@ -110,6 +122,23 @@ final class Screen {
 		}
 		wp_safe_redirect( $url );
 		exit;
+	}
+
+	/**
+	 * What the owner typed in a slot box that was refused, so the box can show it again.
+	 *
+	 * @param array<string,mixed>  $posted Unslashed form post.
+	 * @param array<string,string> $errors Settings errors by key.
+	 * @return array<string,string>
+	 */
+	private static function refused_slot_text( array $posted, array $errors ): array {
+		$text = array();
+		foreach ( array( 'delivery_slots', 'pickup_slots' ) as $key ) {
+			if ( isset( $errors[ $key ] ) && is_string( $posted[ $key ] ?? null ) ) {
+				$text[ $key ] = $posted[ $key ];
+			}
+		}
+		return $text;
 	}
 
 	/**
@@ -139,6 +168,7 @@ final class Screen {
 				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>" />
 				<?php wp_nonce_field( self::ACTION ); ?>
 				<?php self::render_asking( $values ); ?>
+				<?php self::render_slots( $values ); ?>
 				<?php self::render_days( $values ); ?>
 				<?php self::render_timing( $values ); ?>
 				<?php self::render_closed(); ?>
@@ -391,6 +421,42 @@ final class Screen {
 	}
 
 	/**
+	 * The Time windows section (SPEC F9): the choice and one box per choice.
+	 *
+	 * @param array<string,mixed> $v Values.
+	 */
+	private static function render_slots( array $v ): void {
+		$choices = array(
+			'off'      => __( 'Off', 'performant-delivery-date-for-woocommerce' ),
+			'optional' => __( 'Optional', 'performant-delivery-date-for-woocommerce' ),
+			'required' => __( 'Required', 'performant-delivery-date-for-woocommerce' ),
+		);
+		echo '<h2>' . esc_html__( 'Time windows', 'performant-delivery-date-for-woocommerce' ) . '</h2><table class="form-table" role="presentation">';
+		self::row_select( 'ask_slot', __( 'Ask for a time window', 'performant-delivery-date-for-woocommerce' ), $choices, (string) $v['ask_slot'] );
+		$boxes = array(
+			'delivery' => array( __( 'Delivery time windows', 'performant-delivery-date-for-woocommerce' ), __( 'Not used while delivery dates are off.', 'performant-delivery-date-for-woocommerce' ) ),
+			'pickup'   => array( __( 'Pickup time windows', 'performant-delivery-date-for-woocommerce' ), __( 'Not used while pickup dates are off.', 'performant-delivery-date-for-woocommerce' ) ),
+		);
+		foreach ( $boxes as $choice => $texts ) {
+			$key    = $choice . '_slots';
+			$asked  = in_array( $v['ask'], array( $choice, 'both' ), true );
+			$posted = self::$messages['posted'][ $key ] ?? null;
+			$lines  = array();
+			foreach ( (array) $v[ $key ] as $slot ) {
+				$lines[] = Slots::text( $slot ) . ( ! empty( $slot['days'] ) ? ' ' . implode( ',', array_map( static fn( $d ) => ucfirst( self::DAY_ABBR[ (int) $d ] ), $slot['days'] ) ) : '' );
+			}
+			$notes = array();
+			if ( ! $asked ) {
+				$notes[] = $texts[1];
+			} elseif ( 'off' !== $v['ask_slot'] && ! $lines ) {
+				$notes[] = __( 'Add at least one time window to ask for a time.', 'performant-delivery-date-for-woocommerce' );
+			}
+			self::row_textarea( $key, $texts[0], null === $posted ? implode( "\n", $lines ) : $posted, implode( ' ', $notes ) );
+		}
+		echo '</table>';
+	}
+
+	/**
 	 * The Delivery and Pickup sections.
 	 *
 	 * @param array<string,mixed> $v Values.
@@ -576,6 +642,21 @@ final class Screen {
 		$err     = self::error_for( $key );
 		$control = '<input type="text" class="regular-text" maxlength="100" id="perfdd-' . esc_attr( $key ) . '" name="perfdd[' . esc_attr( $key ) . ']" value="' . esc_attr( $value ) . '"' . $err['attrs'] . ' />';
 		self::row( $key, $label, $control, $help, $err['message'], $err['row'] );
+	}
+
+	/**
+	 * A textarea row for a list typed one per line.
+	 *
+	 * @param string $key   Setting key.
+	 * @param string $label Label.
+	 * @param string $value Text.
+	 * @param string $note  A note printed under the help text, or ''.
+	 */
+	private static function row_textarea( string $key, string $label, string $value, string $note ): void {
+		$err     = self::error_for( $key );
+		$control = '<textarea class="large-text" rows="4" id="perfdd-' . esc_attr( $key ) . '" name="perfdd[' . esc_attr( $key ) . ']"' . $err['attrs'] . '>' . esc_textarea( $value ) . '</textarea>';
+		$help    = __( 'One window per line, such as 09:00-12:00 or 09:00-12:00 Mon,Tue. Up to 12.', 'performant-delivery-date-for-woocommerce' );
+		self::row( $key, $label, $control, trim( $help . ' ' . $note ), $err['message'], $err['row'] );
 	}
 
 	/**
