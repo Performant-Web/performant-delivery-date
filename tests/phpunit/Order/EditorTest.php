@@ -30,6 +30,7 @@ class EditorTest extends WP_UnitTestCase {
 			$this->markTestSkipped( 'WooCommerce is not active.' );
 		}
 		update_option( 'date_format', 'j F Y' );
+		update_option( 'time_format', 'H:i' );
 		delete_option( 'perfdd_settings' );
 		$this->mails = 0;
 		add_filter( 'pre_wp_mail', array( $this, 'count_mail' ) );
@@ -40,6 +41,7 @@ class EditorTest extends WP_UnitTestCase {
 		remove_filter( 'pre_wp_mail', array( $this, 'count_mail' ) );
 		delete_option( 'woocommerce_custom_orders_table_enabled' );
 		delete_option( 'date_format' );
+		delete_option( 'time_format' );
 		$_POST = array();
 		unset( $_GET['action'] );
 		wp_dequeue_script( Editor::HANDLE );
@@ -117,12 +119,16 @@ class EditorTest extends WP_UnitTestCase {
 	/**
 	 * Post the field (with a valid nonce unless told otherwise) and run the save.
 	 *
-	 * @param WC_Order $order The order.
-	 * @param string   $date  The posted value.
-	 * @param bool     $nonce Whether to send the nonce.
+	 * @param WC_Order    $order The order.
+	 * @param string      $date  The posted value.
+	 * @param bool        $nonce Whether to send the nonce.
+	 * @param string|null $slot  The posted window, or null to not send the field.
 	 */
-	private function post( WC_Order $order, string $date, bool $nonce = true ): WC_Order {
+	private function post( WC_Order $order, string $date, bool $nonce = true, ?string $slot = null ): WC_Order {
 		$_POST = array( 'perfdd_date_edit' => $date );
+		if ( null !== $slot ) {
+			$_POST['perfdd_slot_edit'] = $slot;
+		}
 		if ( $nonce ) {
 			$_POST['perfdd_edit_nonce'] = wp_create_nonce( 'perfdd_edit_date' );
 		}
@@ -140,7 +146,7 @@ class EditorTest extends WP_UnitTestCase {
 		$notes = wc_get_order_notes( array( 'order_id' => $order->get_id() ) );
 		$ours  = array();
 		foreach ( $notes as $note ) {
-			if ( false !== strpos( $note->content, 'date changed' ) ) {
+			if ( false !== ( strpos( $note->content, 'date changed' ) || strpos( $note->content, 'time changed' ) ) ) {
 				$this->assertFalse( (bool) $note->customer_note );
 				$ours[] = $note->content;
 			}
@@ -253,5 +259,90 @@ class EditorTest extends WP_UnitTestCase {
 		Editor::enqueue( 'post.php' );
 		$this->assertFalse( wp_script_is( Editor::HANDLE, 'enqueued' ) );
 		set_current_screen( 'front' );
+	}
+
+	/**
+	 * Both storages.
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_a_window_change_keeps_the_first_window_and_the_date( string $hpos ) {
+		$this->as_user( 'shop_manager' );
+		$order = $this->order( $hpos, '2027-03-05' );
+		$order->update_meta_data( '_perfdd_slot', '09:00-12:00' );
+		$order->save();
+
+		$order = $this->post( $order, '2027-03-05', true, '13:00-16:00' );
+		$this->assertSame( '13:00-16:00', $order->get_meta( '_perfdd_slot' ) );
+		$this->assertSame( '09:00-12:00', $order->get_meta( '_perfdd_original_slot' ) );
+		$this->assertSame( '2027-03-05', $order->get_meta( '_perfdd_date' ) );
+		$this->assertCount( 1, $this->notes( $order ) );
+		$this->assertStringStartsWith( 'Delivery time changed from 09:00', $this->notes( $order )[0] );
+		$this->assertStringEndsWith( ' by Sam Keeper', $this->notes( $order )[0] );
+
+		$order = $this->post( $order, '2027-03-05', true, '14:00-15:00' );
+		$this->assertSame( '09:00-12:00', $order->get_meta( '_perfdd_original_slot' ) );
+		$this->assertSame( 0, $this->mails );
+	}
+
+	/**
+	 * Both storages.
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_clearing_the_window_removes_it_and_keeps_the_date( string $hpos ) {
+		$this->as_user( 'shop_manager' );
+		$order = $this->order( $hpos, '2027-03-05' );
+		$order->update_meta_data( '_perfdd_slot', '09:00-12:00' );
+		$order->save();
+
+		$order = $this->post( $order, '2027-03-05', true, '' );
+		$this->assertSame( '', $order->get_meta( '_perfdd_slot' ) );
+		$this->assertSame( '2027-03-05', $order->get_meta( '_perfdd_date' ) );
+		$this->assertSame( '09:00-12:00', $order->get_meta( '_perfdd_original_slot' ) );
+		$notes = $this->notes( $order );
+		$this->assertCount( 1, $notes );
+		$this->assertStringContainsString( ' to none by Sam Keeper', $notes[0] );
+	}
+
+	/**
+	 * Both storages.
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_a_bad_window_or_a_user_without_the_capability_stores_nothing( string $hpos ) {
+		$this->as_user( 'shop_manager' );
+		$order = $this->order( $hpos, '2027-03-05' );
+		$order->update_meta_data( '_perfdd_slot', '09:00-12:00' );
+		$order->save();
+
+		foreach ( array( '09:10-10:00', '09:00-10:00 Mon', "09:00-10:00\n10:00-11:00", 'soon' ) as $bad ) {
+			$order = $this->post( $order, '2027-03-05', true, $bad );
+			$this->assertSame( '09:00-12:00', $order->get_meta( '_perfdd_slot' ) );
+		}
+		$this->assertSame( array(), $this->notes( $order ) );
+
+		$this->as_user( 'customer' );
+		$order = $this->post( $order, '2027-03-05', true, '13:00-16:00' );
+		$this->assertSame( '09:00-12:00', $order->get_meta( '_perfdd_slot' ) );
+		$this->assertSame( '', $order->get_meta( '_perfdd_original_slot' ) );
+		$this->assertSame( array(), $this->notes( $order ) );
+		$this->assertSame( 0, $this->mails );
+	}
+
+	public function test_the_field_is_prefilled_and_the_copy_text_has_the_window() {
+		$this->as_user( 'shop_manager' );
+		$order = $this->order( 'yes', '2027-03-05' );
+		$order->update_meta_data( '_perfdd_slot', '09:00-12:00' );
+		$order->save();
+
+		ob_start();
+		Editor::render( $order );
+		$html = (string) ob_get_clean();
+		$this->assertStringContainsString( 'name="perfdd_slot_edit" value="09:00-12:00" placeholder="09:00-12:00"', $html );
+		$this->assertMatchesRegularExpression( '/data-perfdd-note="Your delivery date is now Friday, 5 March 2027, 09:00 to 12:00\./', $html );
 	}
 }
