@@ -105,6 +105,38 @@ class StatusTest extends WP_UnitTestCase {
 		$this->assertSame( 'amber', Status::worst() );
 	}
 
+	public function test_time_field_failures_are_kept_apart_from_date_failures() {
+		$this->asking();
+		$this->close( '2027-03-31' );
+		$entry = static fn( int $order, string $reason, string $at ) => array(
+			'order'  => $order,
+			'reason' => $reason,
+			'at'     => $at,
+		);
+		update_option(
+			'perfdd_status',
+			array(
+				'missing' => array(
+					$entry( 1, 'no_date', '2027-02-27' ),
+					$entry( 2, 'not_loaded', '2027-02-27' ),
+					$entry( 3, 'slot_not_loaded', '2027-02-28' ),
+					$entry( 4, 'slot_not_loaded', '2027-02-26' ),
+					$entry( 5, 'slot_not_loaded', '2027-01-29' ),
+					$entry( 6, 'no_date', '2027-01-29' ),
+				),
+			)
+		);
+		$this->assertSame( 2, Status::missing()['count'] );
+		$this->assertSame( 2, Status::slot_missing()['count'] );
+		$this->assertSame( array( 3, 4 ), array_column( Status::slot_missing()['entries'], 'order' ) );
+		$lines = Status::lines();
+		$this->assertCount( 2, $lines );
+		$this->assertSame( '2 orders in the last 30 days were placed without a date.', $lines[0]['text'] );
+		$this->assertSame( '2 orders in the last 30 days were placed without a time because the time field did not load.', $lines[1]['text'] );
+		$this->assertSame( '#perfdd-slot-missing', $lines[1]['link'] );
+		$this->assertSame( 'amber', $lines[1]['colour'] );
+	}
+
 	public function test_a_flagged_order_is_counted() {
 		if ( ! class_exists( 'WooCommerce' ) ) {
 			$this->markTestSkipped( 'WooCommerce is not active.' );

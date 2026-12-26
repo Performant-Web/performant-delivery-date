@@ -293,6 +293,38 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertLessThan( strpos( $html, '#78' ), strpos( $html, '#77' ) );
 	}
 
+	public function test_time_failures_are_listed_apart_and_the_section_is_absent_without_them() {
+		add_filter( 'perfdd_now', static fn() => new \DateTimeImmutable( '2027-03-01 10:00', wp_timezone() ) );
+		\Performant\DeliveryDate\Rules::reset();
+		$this->login( 'administrator' );
+		ob_start();
+		Screen::render();
+		$none = ob_get_clean();
+		update_option(
+			'perfdd_status',
+			array(
+				'missing' => array(
+					array(
+						'order'  => 91,
+						'reason' => 'slot_not_loaded',
+						'at'     => '2027-02-27',
+					),
+				),
+			)
+		);
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		delete_option( 'perfdd_status' );
+		remove_all_filters( 'perfdd_now' );
+		\Performant\DeliveryDate\Rules::reset();
+		$this->assertStringNotContainsString( 'perfdd-slot-missing"', $none );
+		$this->assertStringContainsString( 'id="perfdd-slot-missing"', $html );
+		$this->assertStringContainsString( 'The time field did not load', $html );
+		$this->assertStringContainsString( '#91', $html );
+		$this->assertStringNotContainsString( 'No date was available', $html );
+	}
+
 	/**
 	 * Both order storages.
 	 *

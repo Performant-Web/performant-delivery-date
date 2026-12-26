@@ -36,6 +36,7 @@ final class Status {
 			self::block_line(),
 			self::closed_line(),
 			self::missing_line(),
+			self::slot_missing_line(),
 			self::flagged_line()
 		);
 		if ( array() === $lines ) {
@@ -66,7 +67,33 @@ final class Status {
 	 * @return array{count:int,entries:list<array{order:int,reason:string,at:string}>}
 	 */
 	public static function missing(): array {
-		$kept = self::missing_entries();
+		return self::limited( array( 'no_date', 'not_loaded' ) );
+	}
+
+	/**
+	 * Orders placed without a time (the time field did not load) in the last 30 days, same shape as missing().
+	 *
+	 * @return array{count:int,entries:list<array{order:int,reason:string,at:string}>}
+	 */
+	public static function slot_missing(): array {
+		return self::limited( array( 'slot_not_loaded' ) );
+	}
+
+	/**
+	 * The entries with one of these reasons: the full count and the first 20.
+	 *
+	 * @param array<int,string> $reasons Reasons to keep.
+	 * @return array{count:int,entries:list<array{order:int,reason:string,at:string}>}
+	 */
+	private static function limited( array $reasons ): array {
+		$kept = array_values(
+			array_filter(
+				self::missing_entries(),
+				static function ( array $entry ) use ( $reasons ): bool {
+					return in_array( $entry['reason'], $reasons, true );
+				}
+			)
+		);
 		return array(
 			'count'   => count( $kept ),
 			'entries' => array_slice( $kept, 0, self::LIMIT ),
@@ -87,7 +114,7 @@ final class Status {
 			if ( is_array( $entry ) && isset( $entry['order'], $entry['at'] ) && (string) $entry['at'] >= $oldest ) {
 				$kept[] = array(
 					'order'  => (int) $entry['order'],
-					'reason' => 'not_loaded' === ( $entry['reason'] ?? '' ) ? 'not_loaded' : 'no_date',
+					'reason' => in_array( $entry['reason'] ?? '', array( 'not_loaded', 'slot_not_loaded' ), true ) ? $entry['reason'] : 'no_date',
 					'at'     => (string) $entry['at'],
 				);
 			}
@@ -172,6 +199,30 @@ final class Status {
 					$count
 				),
 				'link'      => '#perfdd-missing',
+				'link_text' => __( 'See the orders', 'performant-delivery-date-for-woocommerce' ),
+			),
+		);
+	}
+
+	/**
+	 * Amber when orders in the last 30 days were placed without a time because the time field did not load.
+	 *
+	 * @return list<array<string,string>>
+	 */
+	private static function slot_missing_line(): array {
+		$count = self::slot_missing()['count'];
+		if ( $count < 1 ) {
+			return array();
+		}
+		return array(
+			array(
+				'colour'    => 'amber',
+				'text'      => sprintf(
+					/* translators: %d: number of orders. */
+					_n( '%d order in the last 30 days was placed without a time because the time field did not load.', '%d orders in the last 30 days were placed without a time because the time field did not load.', $count, 'performant-delivery-date-for-woocommerce' ),
+					$count
+				),
+				'link'      => '#perfdd-slot-missing',
 				'link_text' => __( 'See the orders', 'performant-delivery-date-for-woocommerce' ),
 			),
 		);

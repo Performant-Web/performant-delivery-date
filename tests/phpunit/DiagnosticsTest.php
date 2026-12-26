@@ -77,6 +77,11 @@ class DiagnosticsTest extends WP_UnitTestCase {
 						'reason' => 'no_date',
 						'at'     => Rules::now()->format( 'Y-m-d' ),
 					),
+					array(
+						'order'  => $order->get_id() + 1,
+						'reason' => 'slot_not_loaded',
+						'at'     => Rules::now()->format( 'Y-m-d' ),
+					),
 				),
 			)
 		);
@@ -86,6 +91,7 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( '#' . $order->get_id(), $text );
 		$this->assertStringContainsString( 'no_date: 1', $text );
 		$this->assertStringContainsString( 'not_loaded: 0', $text );
+		$this->assertStringContainsString( 'Orders without a time, 30 days: slot_not_loaded: 1', $text );
 	}
 
 	public function test_site_health_section_matches_fields(): void {
