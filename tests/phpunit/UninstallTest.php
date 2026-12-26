@@ -30,6 +30,8 @@ class UninstallTest extends WP_UnitTestCase {
 		'_perfdd_choice'        => 'delivery',
 		'_perfdd_lead_days'     => '1',
 		'_perfdd_original_date' => '2030-01-01',
+		'_perfdd_slot'          => '09:00-12:00',
+		'_perfdd_original_slot' => '13:00-16:00',
 	);
 
 	/**
@@ -72,7 +74,7 @@ class UninstallTest extends WP_UnitTestCase {
 	 */
 	public function test_uninstall_removes_everything_but_the_note( string $hpos ): void {
 		$order_id = $this->seed_with_order( $hpos, false );
-		$this->assertCount( 4, $this->our_meta( 'yes' === $hpos ? 'wc_orders_meta' : 'postmeta' ), 'The order meta is where uninstall looks.' );
+		$this->assertCount( 6, $this->our_meta( 'yes' === $hpos ? 'wc_orders_meta' : 'postmeta' ), 'The order meta is where uninstall looks.' );
 
 		Lifecycle::uninstall();
 
@@ -97,7 +99,7 @@ class UninstallTest extends WP_UnitTestCase {
 
 		$this->assertSame( self::KEPT_OPTIONS, $this->our_options(), 'The three options and the transient with its timeout stay.' );
 		$meta = 'yes' === $hpos ? $this->our_meta( 'wc_orders_meta' ) : $this->our_meta( 'postmeta' );
-		$this->assertSame( $this->sorted_meta_keys(), $meta, 'The four meta keys stay.' );
+		$this->assertSame( $this->sorted_meta_keys(), $meta, 'The six meta keys stay.' );
 	}
 
 	/**
@@ -124,7 +126,7 @@ class UninstallTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The four meta keys in the order the database sorts them.
+	 * The six meta keys in the order the database sorts them.
 	 *
 	 * @return string[]
 	 */
@@ -135,7 +137,7 @@ class UninstallTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Our options and transient, and an order with our four meta keys and a private note.
+	 * Our options and transient, and an order with our six meta keys and a private note.
 	 *
 	 * @param string $hpos      'yes' for HPOS, 'no' for posts storage.
 	 * @param bool   $keep_data The "Keep data" setting.
@@ -159,7 +161,7 @@ class UninstallTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Our options and transient, and a post with our four meta keys, on the current site.
+	 * Our options and transient, and a post with our six meta keys, on the current site.
 	 *
 	 * @param bool $keep_data The "Keep data" setting.
 	 */
