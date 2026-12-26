@@ -13,19 +13,20 @@ Let shoppers pick a delivery or pickup date at checkout, limited by lead time, c
 
 Performant Delivery Date for WooCommerce lets shoppers choose a delivery date, or a pickup date when they pick local pickup, at checkout. Your rules decide which dates are offered: lead time in business days, a cut-off hour, the weekdays you are open, closed dates and date ranges (optionally every year), and a maximum number of days ahead.
 
-What version 0.1 does:
+What it does:
 
 * Works in the classic checkout and the block checkout.
 * Delivery or pickup rules are separate. The longest lead time wins in a mixed cart.
 * The chosen date is checked again on the server when the order is placed, in your store's time zone.
-* The date shows on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails.
-* You can change a date on the order screen. Each change adds a private order note and keeps the shopper's original date.
+* Shoppers can choose a time window (time slot) after the date, in the classic and block checkout. Delivery and pickup each have their own list of windows, a window can be limited to some weekdays, windows that have already started today are not offered, and the window is checked again when the order is placed.
+* The date and the time window show on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails.
+* You can change a date or a time window on the order screen. Each change adds a private order note and keeps the shopper's original date.
 * Orders whose date is now closed or past are flagged "Date no longer open". Nothing changes the date.
 * A status header, a WP-CLI command (`wp performant-dd check`) and Site Health → Info help you check the setup.
 
 Everything here is free: no account, no card, no key.
 
-What it does not do (yet): time slots, limits on deliveries per day or slot, pickup locations, and dates on product, shop or cart pages.
+What it does not do (yet): limits on deliveries per day or slot, pickup locations, and dates on product, shop or cart pages.
 
 == Installation ==
 
@@ -72,9 +73,33 @@ You have no closed dates in the next 12 months, so every open weekday is offered
 
 The date was closed or is now in the past, after the shopper chose it. The plugin keeps the date and only flags the order. Change it on the order screen if you need to.
 
+= Why does a shopper see "That time is no longer available. Please choose another time."? =
+
+The time window was checked again when the order was placed, and it was no longer offered for the chosen date: it had already started that day, or it was removed from the settings. The shopper chooses another window and the order is not stored with the old one.
+
+= Why does a shopper see "Please choose a time."? =
+
+"Ask for a time window" is set to required, a date is chosen, windows are offered for that date, and none was chosen. The shopper chooses a window. To stop refusing orders without one, set "Ask for a time window" to optional.
+
+= Why does an order say "The time field did not load."? =
+
+The time field could not load at checkout, so the order went through with the date only. A private order note records it, and the status header counts such orders for the last 30 days. Check the checkout page for errors, and check the status header again after you fix them.
+
+= Why does the settings screen say "Add at least one time window to ask for a time."? =
+
+"Ask for a time window" is on, but no window is saved for that choice. Add a window, one per line, such as `09:00-12:00`, and save. Until you do, no time field is shown for that choice and orders go through with the date only.
+
+= Why does the status header say "Time windows are on but delivery has none."? =
+
+"Ask for a time window" is on, and delivery has no window. Add a delivery window on the settings screen, or turn the setting off. The same message says "pickup" when pickup has none.
+
+= Why does the status header say "1 order in the last 30 days was placed without a time because the time field did not load."? =
+
+An order in the last 30 days went through without a time window because the time field did not load. The header links to the list of those orders. When there are more, the header says "orders ... were placed without a time".
+
 = Does the plugin send emails? =
 
-No. The date appears in WooCommerce's own order emails. To tell a customer about a date, use "Copy to customer note" on the order screen and send it with WooCommerce.
+No. The date and the time window appear in WooCommerce's own order emails. To tell a customer about a date, use "Copy to customer note" on the order screen and send it with WooCommerce.
 
 = Where do I get help? =
 
@@ -82,9 +107,7 @@ Ask on the plugin's support forum on WordPress.org. Include the versions and set
 
 == Privacy ==
 
-This plugin makes no outside requests, has no tracking and sets no cookies. It stores the chosen date and whether it was delivery or pickup on each order, in your own database.
-
-== Changelog ==
+This plugin makes no outside requests, has no tracking and sets no cookies. It stores the chosen date, the time window when one is asked for, and whether it was delivery or pickup on each order, in your own database.
 
 == Changelog ==
 
@@ -96,6 +119,7 @@ This plugin makes no outside requests, has no tracking and sets no cookies. It s
 * Classic checkout: a delivery or pickup time row after the date, listing the windows offered on the chosen date, checked again when the order is placed.
 * Block checkout (server side): the date field is registered with WooCommerce's additional checkout fields, the cart's offered dates are in the Store API cart (extensions.perfdd), and the chosen date is checked again when the order is placed.
 * Block checkout: a small script (checkout page only) shows only the cart's dates, the delivery or pickup label, the help text and the first date preselected, and follows shipping method and cart changes.
+* Block checkout: the time field lists only the windows offered on the chosen date, keeps the chosen window while it is still offered, and is hidden until a date is chosen.
 * The chosen date is shown on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails (the customer's and the admin's).
 * The chosen time window is saved on the order with the date. A time field that did not load is noted on the order and counted with the missing dates.
 * The chosen time window is shown with the date on the order screen, in the orders list, on the customer's order page and in the emails, in the site's time format (filter: perfdd_slot_label).
