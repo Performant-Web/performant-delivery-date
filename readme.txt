@@ -29,3 +29,4 @@ Performant Delivery Date for WooCommerce is in development and not yet released.
 * Site Health → Info lists the plugin's versions, settings and status, with no shopper data, for support.
 * Suggested privacy-policy text in Settings → Privacy → Policy Guide: the delivery or pickup date is stored on the order and removed when the order is erased. No exporter or eraser of its own.
 * Deleting the plugin removes its settings, closed dates, saved form errors and every order's delivery date, on each site, unless "Keep data when the plugin is deleted" is ticked. Private order notes stay. Deactivating never removes anything.
+* Multisite: each site keeps its own settings, closed dates and time zone; a date answer never carries over from one site to another in the same request.
