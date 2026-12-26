@@ -7,7 +7,7 @@
 | Slug | `performant-delivery-date-for-woocommerce` (free on WordPress.org when the research checked it, 2026-12-25; recheck before submission). The repository is `performant-delivery-date` |
 | Status | approved 2026-12-25 |
 | Category | store-operations |
-| Last updated | 2026-12-25 |
+| Last updated | 2026-12-26 (v0.2 added) |
 | Minimum versions | WordPress 6.8, PHP 8.0, WooCommerce: the current release and the one before it (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-delivery-date.md` (figures of 2026-12-25) |
 | Taste and defaults | factory [`design-guidance.md`](https://github.com/Performant-Web/factory/blob/main/design-guidance.md) |
@@ -78,6 +78,15 @@ Public facts, from each plugin's wordpress.org listing and the WordPress.org plu
 | HPOS | v0.1 | §11 |
 | Pickup (Delivery & Pickup Date Time's free version) | v0.1: delivery or pickup chosen by the shipping method | F4 |
 
+**v0.2 additions to the parity table** (the rows above marked "later" that fit §6; v0.1 rows are unchanged).
+
+| Their free version | Ours | Where |
+| --- | --- | --- |
+| Time slots (single and bulk) | **v0.2**: a list of time windows for delivery and for pickup; one window per line in a text box, so one or many are entered the same way | F9, F10 |
+| Blocking slots | **v0.2**: a window can be limited to some weekdays, so it is not offered on the others | F9 |
+| Time shown on orders | **v0.2**: the window is shown with the date | F10 |
+| Limit on deliveries per day, and per slot | not in v0.2: it needs a counter kept in the database; see the PR's "Decisions for Mike" | §7 |
+
 ## 5. Search keywords
 
 | Field | Value |
@@ -127,6 +136,18 @@ The plugin does the whole job for one store, and all of it is free: no account, 
 - **Emails of our own, SMS or reminders.** The owner uses WooCommerce's customer note.
 - **Orders created in the admin, by the REST API or by renewals.** Only checkout asks for a date; the admin can add or edit one (F7).
 - **Changing the date from the shopper's side after checkout.** The owner edits it.
+
+**v0.2 scope** (free, in the same plugin). Time slots only; a slot is a window of the day on the chosen date, with no limit on how many orders take it.
+
+| Capability | In v0.2 |
+| --- | --- |
+| Time windows per choice (delivery, pickup), entered one per line, each optionally limited to some weekdays | **v0.2** |
+| The shopper picks a window after the date, in classic and block checkout; the window is checked again on the server | **v0.2** |
+| On the day the earliest date falls on today, windows that have already started are not offered | **v0.2** |
+| The window saved on the order and shown with the date on the order screen, orders list, emails and the customer's order page; editable with a record | **v0.2** |
+| "Check a date" and WP-CLI list the windows for the date | **v0.2** |
+
+**Not in v0.2:** a limit on orders per day or per slot (needs a counter: a new stored thing and a safe reservation); slot prices, slots that depend on the product or zone; anything on the "Not doing (v1)" list above. They stay out of this file until decided.
 
 ## 8. User flows and acceptance criteria
 
@@ -255,9 +276,53 @@ Menu WooCommerce → Delivery Date (one submenu). The screen has the settings fo
 - [ ] Given the settings saved with closed dates in the next 365 days, then the amber closed-date line is not shown.
 - [ ] Given a failure in F5 step 4, then the header is amber with the count and the link.
 
+## 8b. Version 0.2: time slots
+
+v0.2 continues §8 and changes nothing in F1 to F8. It is done when every v0.2 box is ticked. Words: a *slot* is a time window `HH:MM` to `HH:MM` on one calendar date, in store time, with its start before its end and both on the 15-minute grid; a slot is *offered* for a date when the date's weekday is in the slot's weekdays (all open weekdays when none are named) and, when the date is today's store date, the slot has not started. The *slot setting* is `ask_slot`.
+
+**F9 Slot settings and working out slots.** Code: `Slots` (pure: no WordPress call inside, tested on its own), `Settings`, `Admin\Screen`.
+
+| Setting | Stored in `perfdd_settings` | Default | Check |
+| --- | --- | --- | --- |
+| Ask for a time window: off, optional, required | `ask_slot` | off | one of three |
+| Delivery slots, pickup slots | `delivery_slots`, `pickup_slots` | none | up to 12 each; the form is one text box per choice, one slot per line: `09:00-12:00` or `09:00-12:00 Mon,Tue` (weekdays are `Mon` to `Sun`); stored as a list of `from`, `to`, `days` |
+
+The form refuses and keeps the earlier value (as F1) for: a line that does not match, a start at or after its end, an end past 24:00, a time off the 15-minute grid, the same window twice, a 13th line, or a weekday that is not open for that choice in F1 ("Sunday is closed for delivery."). It says which line. Overlapping windows are allowed. An unused weekday in a slot line never errors at checkout.
+
+*Empty state:* with `ask_slot` on and no slot for a choice, no slot field is shown for that choice, the order is not blocked and the screen says "Add at least one time window to ask for a time." *Error state:* a slot value that fails its check is not saved (above); an unreadable stored list is treated as none and the status header says so. *Permission:* the same as F1 (`manage_woocommerce`, a nonce).
+
+`Slots::offered( choice, date, now )` returns the slots for a date. A slot started when the date equals the store date and its `from` is at or before store time. "Check a date" (F8) adds a line "Time windows on <earliest date>: …" with each offered window, and the note "09:00-12:00 has started" for those taken out; the WP-CLI `check` prints the same.
+
+Worked examples W13 to W16 (in `tests/fixtures/calendar.json`, with the lab clock): a window offered on every open day; a window limited to `Sat` not offered on a Friday date; on a store date of today at 10:00 a `09:00-12:00` window is not offered and `13:00-16:00` is; the same on a later date, both are offered.
+
+- [ ] Given a slot line `09:00-12:00 Mon,Tue` and the date Tuesday 2027-03-02, then it is offered; on Wednesday 2027-03-03 it is not.
+- [ ] Given the earliest date is today (lead 0, open, before the cut-off) and the store time is 10:00, then a `09:00-12:00` window is not offered and `13:00-16:00` is.
+- [ ] Given the line `12:00-09:00`, then the form shows an error naming the line and keeps the earlier slots.
+- [ ] Given `ask_slot` on with no delivery slots, then a delivery checkout shows no slot field and the order is placed.
+- [ ] Given 13 lines, then the 13th is refused.
+
+**F10 The window at checkout, on the order and in the admin.** Code: `Checkout\Classic`, `Checkout\Blocks`, `Checkout\Validator`, `Order\Recorder`, `Order\Display`, `Order\Editor`, `Slots`.
+
+- *Checkout.* Classic: a second `select` row after the date row, printed on the same hook, refilled with the slots offered on the chosen date when the checkout refreshes. Block: a second registered field (id `perfdd/slot`, a `select`, location `order`) whose options are all configured windows for both choices (options are fixed at registration, §15 question 1.4); the windows offered for the chosen date and cart come from the Store API extension data under `perfdd`, and the field is hidden when no date is chosen or no window is offered. When the field is optional it has an empty choice. No new script or style: the budget in §10 is unchanged.
+- *Checking again (F5 continued).* On the same hooks as the date check: the slot value is read as a string and matched to the configured windows for the order's choice, exactly (`HH:MM-HH:MM`); it must be offered for the chosen date at the same moment. A slot that fails is refused with "That time is no longer available. Please choose another time." A slot posted with no date is ignored. With `ask_slot` required, a date chosen and slots offered but none posted, the order is refused with "Please choose a time." When no slot is offered for the chosen date, the field is not required for that order and the order goes through with the date only (the same rule as F5 step 3: the field never stops an order that could otherwise be placed). When the slot field did not load, the order goes through with the date and the private note "The time field did not load." Nothing about slots changes a date the shopper chose.
+- *Saving and showing.* The window is saved with the date through the order object in `_perfdd_slot` (`HH:MM-HH:MM`), by `Order\Recorder`; the action `perfdd_slot_saved( WC_Order $order, string $slot )` follows `perfdd_date_saved`. The stored window is the text itself, so editing the slot list later never changes an old order. `Order\Display` shows "Delivery date: Friday, 5 March 2027, 09:00 to 12:00" (times in the site's time format) in the same places as F6, the orders list column included; an order with no window shows the date alone.
+- *Editing.* `Order\Editor` lets a user with `edit_shop_orders` set or clear the window with the date; any `HH:MM-HH:MM` on the grid may be set, since the owner may agree an exception. A change adds the private note "Delivery time changed from … to … by <user>" and keeps the shopper's first value in `_perfdd_original_slot`, written once. A user without the capability sees it read-only and the save is refused. The "Copy to customer note" button includes the window. No email is sent.
+- *Flagging.* A window never flags an order; only the date does (F7). A window removed from the list later stays on the orders that have it.
+- *Status.* Added to the F8 header table as **v0.2** rows: amber, when `ask_slot` is on and a choice that is being asked for a date has no slot: "Time windows are on but delivery has none." (or pickup); amber, an order in the last 30 days went through without a window because the field did not load (the count and a link).
+
+- [ ] Given one physical product, classic checkout, slots on and `09:00-12:00` set, then the date and the window show; the order stores both and the "processing order" email shows "5 March 2027, 09:00 to 12:00".
+- [ ] Given the same in block checkout with HPOS on and with posts storage, then `_perfdd_slot` is on the order and the window appears on the order screen, the orders list and the customer's order page.
+- [ ] Given a posted window not in the list, or in the list but started today, then the order is refused with "That time is no longer available. Please choose another time." and nothing is stored.
+- [ ] Given "required", the date chosen and no window posted, then the order is refused; given the same with no window offered on that date, then the order is placed with the date only.
+- [ ] Given the delivery windows differ from the pickup windows and local pickup is chosen, then the pickup windows are offered and a delivery window posted is refused.
+- [ ] Given the owner changes a window, then a note and `_perfdd_original_slot` (first change only) are written; given a user without `edit_shop_orders`, then the save is refused.
+- [ ] Given a window later deleted from the settings, then the old order still shows it and is not flagged.
+- [ ] Given slots off, then the checkout, the order and the screen are as in v0.1 and no `_perfdd_slot` is written.
+
 ## 9. Design
 
 - **Components** (13, one job each; CORE components excluded): `Lifecycle` (activation, requirement check, feature declarations, uninstall, privacy text), `Settings` (the settings option, its schema and checks), `ClosedDates` (store, check and expand closed dates), `Calendar` (the count of F2; pure), `Rules` (which choice, which lead time, what a cart needs), `Checkout\Classic` (the classic field and its refresh), `Checkout\Blocks` (the registered block checkout field and the Store API data), `Checkout\Validator` (F5), `Order\Recorder` (F6, saving), `Order\Display` (the order screen line, the orders list column, the emails and customer page), `Order\Editor` (F7's edit and note), `Flagger` (F7's query and list), `Admin\Screen` with `Status`, `Cli` and `Diagnostics` (F8; counted as one admin component, three small classes).
+- **v0.2 component** (added in this version; the 13 above are v0.1): `Slots` (F9's windows: parse, check, and which are offered for a date; pure), the 14th. The v0.2 code otherwise extends `Settings`, `Checkout\*`, `Order\*`, `Status`, `Cli` and `Admin\Screen`, each in the place its own flow names.
 - **Data:**
 
 | Setting / stored data | Where stored | Default | Removed on uninstall? |
@@ -268,6 +333,8 @@ Menu WooCommerce → Delivery Date (one submenu). The screen has the settings fo
 | Private order notes | WooCommerce's order notes | none | no: they are the store's order history |
 | Failure counters | option `perfdd_status` (autoload off) | none | yes |
 | Form errors | transient `perfdd_err_<user id>` (60 seconds) | none | yes |
+| **v0.2** Slot lists | inside `perfdd_settings` (`delivery_slots`, `pickup_slots`, `ask_slot`) | none; off | yes, with the settings, unless "Keep data" |
+| **v0.2** Order meta `_perfdd_slot`, `_perfdd_original_slot` | the order (HPOS and posts) | none | yes, unless "Keep data": added to the same list as the v0.1 keys |
 
 - **Hooks and REST.** No routes. Filters: `perfdd_now`, `perfdd_item_lead_days`, `perfdd_capability`, `perfdd_date_format`. Action: `perfdd_date_saved( WC_Order $order, string $date, string $choice )`. The field uses WooCommerce's checkout field API and Store API extension data only.
 - **Admin UI.** WooCommerce → Delivery Date; empty, loading and error states from CORE C3; no notices outside our screen.
@@ -284,6 +351,8 @@ Menu WooCommerce → Delivery Date (one submenu). The screen has the settings fo
 | `src/Order/Editor.php`, `src/Flagger.php` | F7 | shop_manager, administrator |
 | `src/Admin/*`, `src/Status.php`, `src/Cli.php`, `src/Diagnostics.php` | F1, F8 | administrator, shop_manager |
 | `src/Lifecycle.php` | §14 | administrator |
+| **v0.2** `src/Slots.php` | F9, F10 | administrator, shop_manager |
+| **v0.2** `src/Checkout/*`, `src/Order/*` (slot parts) | F10 | customer, guest, shop_manager |
 
 ## 10. Performance budget
 
@@ -295,6 +364,8 @@ Menu WooCommerce → Delivery Date (one submenu). The screen has the settings fo
 | Our admin screen | ≤ 15 queries, ≤ 300 ms on the large fixture (10,000 orders, 100 closed dates) | nightly, QUALITY.md §5 |
 | Orders list column | +0 queries beyond WooCommerce's own order meta load | a test on the list |
 | Background work | none; the flagged list reads at most 20 orders by meta query | — |
+| **v0.2** Checkout page load with slots on | no extra query (the slot lists are in the settings option already read) and no extra script or style; the Store API data adds ≤ 2 KB | the checkout test with the query counter and a size check |
+| **v0.2** The request where an order is placed, slots on | still at most 2 extra queries; the slot check in ≤ 2 ms of our code | a test on that request |
 
 ## 11. Compatibility
 
@@ -322,8 +393,12 @@ Menu WooCommerce → Delivery Date (one submenu). The screen has the settings fo
 | Must never 7 and 8 | the outbound request logger and the leftover scanner (CORE C14) | No request; no cookie or visitor record |
 | F6 | PHPUnit single site and multisite, HPOS and posts | The meta, line, column and email row appear |
 | F1, F8, §14 | PHPUnit | Settings checks, header colours, uninstall list |
+| **v0.2** F9 | PHPUnit, `tests/unit/SlotsTest.php` | W13 to W16 return their windows; the form refuses each bad line and keeps the earlier list |
+| **v0.2** F10 | Playwright, `tests/e2e/slots-checkout.spec.ts` (classic and block) | The window is offered, saved and shown; a window outside the list or already started is refused |
+| **v0.2** F10, Must never 2 and 4 | PHPUnit (the validator and editor) | A bad or started window is refused and nothing stored; no date is changed; the original slot is written once |
+| **v0.2** F10, §14 | PHPUnit single site and multisite, HPOS and posts | The meta, line, column and email show the window; uninstall removes `_perfdd_slot` and `_perfdd_original_slot` unless "Keep data" |
 
-Edge cases to test: a cart that is all virtual; a mixed cart with different lead times; guest and logged-in shoppers; a zero lead time before and after the cut-off; a closed range crossing the new year; a leap day; a store time zone behind and ahead of UTC at UTC midnight; the daylight-saving change dates; no open day in 120 days; 100 closed dates saved and the 101st refused; the browser date manipulated; two plugins adding checkout fields; an order with no date; a shopper changing the shipping method several times; multisite with different time zones.
+Edge cases to test (v0.2 adds: a window starting at the exact store time, a window ending at 24:00, a window posted for the other choice, a slot line with a closed weekday, and slots on with the date optional and none chosen): a cart that is all virtual; a mixed cart with different lead times; guest and logged-in shoppers; a zero lead time before and after the cut-off; a closed range crossing the new year; a leap day; a store time zone behind and ahead of UTC at UTC midnight; the daylight-saving change dates; no open day in 120 days; 100 closed dates saved and the 101st refused; the browser date manipulated; two plugins adding checkout fields; an order with no date; a shopper changing the shipping method several times; multisite with different time zones.
 
 ## 13. Privacy, security and outside connections
 
@@ -353,6 +428,8 @@ Edge cases to test: a cart that is all virtual; a mixed cart with different lead
 3. **The fallback when the field cannot load.** **Settled** (#37): in the block checkout the field is WooCommerce's own registered field (F3), so it "did not load" only when it is not registered, and then nothing of ours can show a prompt without a script: the block checkout gets only the note and the warning. In the classic checkout the server prints the prompt "Please type the delivery date you want in the order notes." ("pickup date" for pickup) after the order review when "Fall back to the order notes" is on, the cart needs a date and our row was not printed; an order placed so, with a customer note, gets "Delivery date wanted:" (or "Pickup date wanted:") as the note's first line.
 4. **A shared calendar.** Whether `Calendar` and `ClosedDates` here and in Made to Order are one component. Decided outside this spec; this plugin's v0.1 carries its own copy with the same contract.
 5. **Privacy text.** Whether the suggested privacy text needs more than "a delivery or pickup date is stored on each order". Decided with the project's legal check.
+6. **(v0.2) Slot field in the block checkout.** Whether a second registered select (F10) can be hidden until a date is chosen on the oldest WooCommerce we support; the condition syntax is question 1.7. If it cannot, the field stays visible with an empty choice and the server check is unchanged. A spike settles it, as question 1 did.
+7. **(v0.2) Window text.** Whether "09:00 to 12:00" reads better as "9 am – 12 pm" in the stores' languages; a filter `perfdd_slot_label( string $label, string $slot )` is the way out if so. Decided at build time.
 
 ## 16. Sources
 
