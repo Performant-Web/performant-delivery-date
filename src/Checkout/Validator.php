@@ -8,8 +8,10 @@
 namespace Performant\DeliveryDate\Checkout;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
+use Performant\DeliveryDate\Slots;
 use WC_Cart;
 
 /**
@@ -20,7 +22,7 @@ final class Validator {
 	/**
 	 * The verdict kept for this request.
 	 *
-	 * @var array{status:string,date:?string,choice:string,lead:int,message:?string}|null
+	 * @var array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}|null
 	 */
 	private static $last = null;
 
@@ -31,17 +33,19 @@ final class Validator {
 	 * @param bool                    $present        Whether the field's key was in the request.
 	 * @param WC_Cart                 $cart           The cart.
 	 * @param array<int|string,mixed> $chosen_methods Chosen shipping rate ids.
-	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string}
+	 * @param mixed                   $slot           The raw posted time window.
+	 * @param bool                    $slot_present   Whether the time window field's key was in the request.
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}
 	 */
-	public static function for_request( $posted, bool $present, WC_Cart $cart, array $chosen_methods ): array {
-		self::$last = self::check( $posted, $present, Rules::for_cart( $cart, $chosen_methods ) );
+	public static function for_request( $posted, bool $present, WC_Cart $cart, array $chosen_methods, $slot = null, bool $slot_present = false ): array {
+		self::$last = self::check( $posted, $present, Rules::for_cart( $cart, $chosen_methods ), $slot, $slot_present );
 		return self::$last;
 	}
 
 	/**
 	 * The verdict kept for this request, or null.
 	 *
-	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string}|null
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}|null
 	 */
 	public static function last(): ?array {
 		return self::$last;
@@ -60,18 +64,22 @@ final class Validator {
 	 * @param mixed               $posted  The raw request value.
 	 * @param bool                $present Whether the field's key was in the request.
 	 * @param array<string,mixed> $cart    The shape Rules::for_cart() returns.
-	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string}
+	 * @param mixed               $slot    The raw posted time window.
+	 * @param bool                $slot_present Whether the time window field's key was in the request.
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}
 	 */
-	public static function check( $posted, bool $present, array $cart ): array {
+	public static function check( $posted, bool $present, array $cart, $slot = null, bool $slot_present = false ): array {
 		$choice = (string) $cart['choice'];
 		$lead   = (int) $cart['lead'];
-		$make   = static function ( string $status, ?string $date = null, ?string $message = null ) use ( $choice, $lead ): array {
+		$make   = static function ( string $status, ?string $date = null, ?string $message = null, ?string $window = null, string $window_status = 'none' ) use ( $choice, $lead ): array {
 			return array(
-				'status'  => $status,
-				'date'    => $date,
-				'choice'  => $choice,
-				'lead'    => $lead,
-				'message' => $message,
+				'status'      => $status,
+				'date'        => $date,
+				'choice'      => $choice,
+				'lead'        => $lead,
+				'message'     => $message,
+				'slot'        => $window,
+				'slot_status' => $window_status,
 			);
 		};
 
@@ -84,7 +92,7 @@ final class Validator {
 
 		if ( null !== $date ) {
 			if ( in_array( $date, (array) ( $offered['dates'] ?? array() ), true ) ) {
-				return $make( 'ok', $date );
+				return self::with_slot( $make, $date, $choice, $slot, $slot_present );
 			}
 			return $make( 'refused', null, __( 'That date is no longer available. Please choose another date.', 'performant-delivery-date-for-woocommerce' ) );
 		}
@@ -102,6 +110,45 @@ final class Validator {
 			return $make( 'required', null, $message );
 		}
 		return $make( 'ok' );
+	}
+
+	/**
+	 * The verdict for a chosen, offered date, with what the time window check says (SPEC F10).
+	 *
+	 * @param callable $make         Builds a verdict.
+	 * @param string   $date         The chosen date, Y-m-d.
+	 * @param string   $choice       'delivery' or 'pickup'.
+	 * @param mixed    $slot         The raw posted time window.
+	 * @param bool     $slot_present Whether the field's key was in the request.
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}
+	 */
+	private static function with_slot( callable $make, string $date, string $choice, $slot, bool $slot_present ): array {
+		$ask = (string) Settings::get( 'ask_slot' );
+		if ( 'off' === $ask ) {
+			return $make( 'ok', $date );
+		}
+		$stored  = Settings::get( $choice . '_slots' );
+		$now     = Rules::now();
+		$weekday = (int) ( new DateTimeImmutable( $date . ' 12:00:00', new DateTimeZone( 'UTC' ) ) )->format( 'N' );
+		$offered = Slots::offered( is_array( $stored ) ? $stored : array(), $date, $weekday, $now->format( 'Y-m-d' ), $now->format( 'H:i' ) )['offered'];
+		$posted  = is_string( $slot ) ? trim( $slot ) : $slot;
+
+		if ( null !== $posted && '' !== $posted ) {
+			if ( is_string( $posted ) && in_array( $posted, $offered, true ) ) {
+				return $make( 'ok', $date, null, $posted, 'ok' );
+			}
+			return $make( 'ok', $date, __( 'That time is no longer available. Please choose another time.', 'performant-delivery-date-for-woocommerce' ), null, 'refused' );
+		}
+		if ( ! $offered ) {
+			return $make( 'ok', $date );
+		}
+		if ( ! $slot_present ) {
+			return $make( 'ok', $date, null, null, 'not_loaded' );
+		}
+		if ( 'required' === $ask ) {
+			return $make( 'ok', $date, __( 'Please choose a time.', 'performant-delivery-date-for-woocommerce' ), null, 'missing' );
+		}
+		return $make( 'ok', $date );
 	}
 
 	/**

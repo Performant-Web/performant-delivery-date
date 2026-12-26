@@ -101,7 +101,7 @@ final class Classic {
 		$posted  = $present ? sanitize_text_field( wp_unslash( (string) $_POST[ self::FIELD ] ) ) : null;
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
-		$verdict = Validator::for_request( $posted, $present, WC()->cart, self::chosen_methods() );
+		$verdict = Validator::for_request( $posted, $present, WC()->cart, self::chosen_methods(), null, false );
 		if ( null === $verdict['message'] ) {
 			return;
 		}

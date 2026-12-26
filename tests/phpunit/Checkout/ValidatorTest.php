@@ -175,4 +175,82 @@ class ValidatorTest extends WP_UnitTestCase {
 		Validator::for_request( '2027-03-03', true, $cart, array( 'flat_rate:1' ) );
 		$this->assertLessThanOrEqual( 2, $wpdb->num_queries - $before );
 	}
+
+	private function run_slot( $date, $slot, bool $slot_present = true, bool $pickup = false ): array {
+		return Validator::for_request( $date, null !== $date, $this->cart(), array( $pickup ? 'local_pickup:1' : 'flat_rate:1' ), $slot, $slot_present );
+	}
+
+	private function slot_settings( string $ask = 'required', array $extra = array() ) {
+		$this->settings(
+			array_merge(
+				array(
+					'ask_slot'       => $ask,
+					'delivery_slots' => "09:00-12:00\n13:00-17:00",
+					'pickup_slots'   => '10:00-11:00',
+				),
+				$extra
+			)
+		);
+	}
+
+	public function test_slot_not_in_list_or_started_today_is_refused() {
+		$msg = 'That time is no longer available. Please choose another time.';
+		$this->slot_settings( 'required', array( 'delivery_lead' => '0' ) );
+		$v = $this->run_slot( '2027-03-03', '08:00-09:00' );
+		$this->assertSame( $msg, $v['message'] );
+		$this->assertSame( 'refused', $v['slot_status'] );
+		$this->assertNull( $v['slot'] );
+		$this->assertSame( 'ok', $this->run_slot( '2027-03-02', '13:00-17:00' )['slot_status'] );
+		$this->assertSame( $msg, $this->run_slot( '2027-03-02', '09:00-12:00' )['message'], 'started today' );
+		$this->assertSame( $msg, $this->run_slot( '2027-03-03', array( 'x' ) )['message'] );
+	}
+
+	public function test_slot_ok_carries_the_window() {
+		$this->slot_settings();
+		$v = $this->run_slot( '2027-03-03', '09:00-12:00' );
+		$this->assertSame( array( 'ok', '09:00-12:00', null ), array( $v['slot_status'], $v['slot'], $v['message'] ) );
+	}
+
+	public function test_required_slot_missing_and_none_offered() {
+		$this->slot_settings();
+		$v = $this->run_slot( '2027-03-03', null );
+		$this->assertSame( 'Please choose a time.', $v['message'] );
+		$this->assertSame( 'missing', $v['slot_status'] );
+		$this->slot_settings( 'required', array( 'delivery_slots' => '' ) );
+		$v = $this->run_slot( '2027-03-03', null );
+		$this->assertSame( array( 'ok', 'none', null ), array( $v['status'], $v['slot_status'], $v['message'] ) );
+	}
+
+	public function test_pickup_takes_only_pickup_windows() {
+		$this->slot_settings();
+		$this->assertNotNull( $this->run_slot( '2027-03-03', '09:00-12:00', true, true )['message'] );
+		$v = $this->run_slot( '2027-03-03', '10:00-11:00', true, true );
+		$this->assertSame( 'ok', $v['slot_status'] );
+	}
+
+	public function test_slot_without_date_or_with_slots_off_is_ignored() {
+		$this->slot_settings( 'required', array( 'required' => false ) );
+		$this->assertSame( 'none', $this->run_slot( '', '09:00-12:00' )['slot_status'] );
+		$this->slot_settings( 'off' );
+		$v = $this->run_slot( '2027-03-03', '09:00-12:00' );
+		$this->assertSame( array( 'ok', 'none', null, null ), array( $v['status'], $v['slot_status'], $v['message'], $v['slot'] ) );
+	}
+
+	public function test_absent_slot_field_does_not_block() {
+		$this->slot_settings();
+		$v = $this->run_slot( '2027-03-03', null, false );
+		$this->assertSame( array( 'not_loaded', null ), array( $v['slot_status'], $v['message'] ) );
+	}
+
+	public function test_slot_check_makes_no_queries_and_is_quick() {
+		$this->slot_settings();
+		$cart = $this->cart();
+		Validator::for_request( '2027-03-03', true, $cart, array( 'flat_rate:1' ), '09:00-12:00', true );
+		global $wpdb;
+		$before = $wpdb->num_queries;
+		$start  = microtime( true );
+		Validator::for_request( '2027-03-03', true, $cart, array( 'flat_rate:1' ), '09:00-12:00', true );
+		$this->assertSame( 0, $wpdb->num_queries - $before );
+		$this->assertLessThan( 0.002, microtime( true ) - $start );
+	}
 }
