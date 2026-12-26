@@ -19,16 +19,17 @@ final class Rules {
 	private const MAX_LEAD = 60;
 
 	/**
-	 * One moment for the whole request (SPEC §7).
+	 * One moment per site for the request (SPEC §7). Keyed by blog: a switch_to_blog() in the same request
+	 * must not reuse another site's time zone (SPEC §11).
 	 *
-	 * @var DateTimeImmutable|null
+	 * @var array<int,DateTimeImmutable>
 	 */
-	private static $moment = null;
+	private static $moment = array();
 
 	/**
-	 * Offered dates for this request, by choice and lead.
+	 * Offered dates for this request, by site, choice and lead.
 	 *
-	 * @var array<string,array<string,mixed>>
+	 * @var array<int,array<string,array<string,mixed>>>
 	 */
 	private static $offered = array();
 
@@ -36,22 +37,23 @@ final class Rules {
 	 * The request's moment in store time, from the perfdd_now filter (default now). Kept for the request.
 	 */
 	public static function now(): DateTimeImmutable {
-		if ( null === self::$moment ) {
+		$blog = get_current_blog_id();
+		if ( ! isset( self::$moment[ $blog ] ) ) {
 			$real   = new DateTimeImmutable( 'now', wp_timezone() );
 			$moment = apply_filters( 'perfdd_now', $real );
 			if ( ! $moment instanceof DateTimeImmutable ) {
 				$moment = $real;
 			}
-			self::$moment = $moment->setTimezone( wp_timezone() );
+			self::$moment[ $blog ] = $moment->setTimezone( wp_timezone() );
 		}
-		return self::$moment;
+		return self::$moment[ $blog ];
 	}
 
 	/**
 	 * Forget the moment and the cached dates (tests, the lab clock).
 	 */
 	public static function reset(): void {
-		self::$moment  = null;
+		self::$moment  = array();
 		self::$offered = array();
 	}
 
@@ -162,11 +164,12 @@ final class Rules {
 			'offered' => null,
 		);
 		if ( $ask ) {
-			$key = $choice . ':' . $lead;
-			if ( ! isset( self::$offered[ $key ] ) ) {
-				self::$offered[ $key ] = Calendar::offered( self::now(), wp_timezone(), self::calendar_rules( $choice, $lead ) );
+			$blog = get_current_blog_id();
+			$key  = $choice . ':' . $lead;
+			if ( ! isset( self::$offered[ $blog ][ $key ] ) ) {
+				self::$offered[ $blog ][ $key ] = Calendar::offered( self::now(), wp_timezone(), self::calendar_rules( $choice, $lead ) );
 			}
-			$result['offered'] = self::$offered[ $key ];
+			$result['offered'] = self::$offered[ $blog ][ $key ];
 		}
 		return $result;
 	}
