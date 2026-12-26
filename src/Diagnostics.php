@@ -203,8 +203,9 @@ final class Diagnostics {
 	 */
 	private static function counters(): array {
 		$counts = array(
-			'no_date'    => 0,
-			'not_loaded' => 0,
+			'no_date'         => 0,
+			'not_loaded'      => 0,
+			'slot_not_loaded' => 0,
 		);
 		foreach ( Status::missing_entries() as $entry ) {
 			++$counts[ $entry['reason'] ];
@@ -212,6 +213,7 @@ final class Diagnostics {
 		return array(
 			'Orders without a date, 30 days: no_date'    => (string) $counts['no_date'],
 			'Orders without a date, 30 days: not_loaded' => (string) $counts['not_loaded'],
+			'Orders without a time, 30 days: slot_not_loaded' => (string) $counts['slot_not_loaded'],
 		);
 	}
 
