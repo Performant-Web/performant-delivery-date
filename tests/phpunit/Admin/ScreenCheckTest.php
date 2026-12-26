@@ -99,4 +99,85 @@ class ScreenCheckTest extends WP_UnitTestCase {
 		);
 		$this->assertSame( $before, $this->option_rows() );
 	}
+
+	/**
+	 * Save the windows for delivery and the ask setting.
+	 *
+	 * @param string                         $ask      ask_slot value.
+	 * @param array<int,array<string,mixed>> $delivery Delivery windows.
+	 */
+	private function save_windows( string $ask, array $delivery ): void {
+		update_option(
+			Settings::OPTION,
+			array(
+				'ask_slot'       => $ask,
+				'delivery_slots' => $delivery,
+			)
+		);
+	}
+
+	private function check_delivery_on_monday_morning(): string {
+		return $this->section(
+			array(
+				'perfdd_check' => '1',
+				'choice'       => 'delivery',
+				'lead'         => '0',
+				'at'           => '2027-03-01T10:00',
+			)
+		);
+	}
+
+	public function test_windows_offered_and_started_on_the_earliest_date() {
+		$this->save_windows(
+			'optional',
+			array(
+				array(
+					'from' => '09:00',
+					'to'   => '12:00',
+					'days' => array(),
+				),
+				array(
+					'from' => '13:00',
+					'to'   => '16:00',
+					'days' => array(),
+				),
+			)
+		);
+		$out = $this->check_delivery_on_monday_morning();
+		$this->assertStringContainsString( 'Time windows on Monday, 2027-03-01: 13:00-16:00', $out );
+		$this->assertStringContainsString( '09:00-12:00 has started', $out );
+	}
+
+	public function test_no_windows_set_says_none_set() {
+		$this->save_windows( 'optional', array() );
+		$this->assertStringContainsString( 'Time windows on Monday, 2027-03-01: none set.', $this->check_delivery_on_monday_morning() );
+	}
+
+	public function test_windows_only_on_other_days_says_none_on_this_day() {
+		$this->save_windows(
+			'required',
+			array(
+				array(
+					'from' => '09:00',
+					'to'   => '12:00',
+					'days' => array( 2 ),
+				),
+			)
+		);
+		$this->assertStringContainsString( 'Time windows on Monday, 2027-03-01: none on this day.', $this->check_delivery_on_monday_morning() );
+	}
+
+	public function test_no_slot_line_when_windows_are_off() {
+		$this->save_windows(
+			'off',
+			array(
+				array(
+					'from' => '13:00',
+					'to'   => '16:00',
+					'days' => array(),
+				),
+			)
+		);
+		$this->assertStringNotContainsString( 'Time windows on', $this->check_delivery_on_monday_morning() );
+	}
 }

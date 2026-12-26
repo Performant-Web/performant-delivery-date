@@ -315,10 +315,46 @@ final class Screen {
 		} elseif ( false === $moment ) {
 			echo '<p>' . esc_html__( 'Enter a date and time.', 'performant-delivery-date-for-woocommerce' ) . '</p>';
 		} else {
-			$rules = Rules::calendar_rules( $choice, (int) $lead );
-			self::print_explained( Calendar::explain( $moment, wp_timezone(), $rules ), (string) $rules['cutoff'] );
+			$rules     = Rules::calendar_rules( $choice, (int) $lead );
+			$explained = Calendar::explain( $moment, wp_timezone(), $rules );
+			self::print_explained( $explained, (string) $rules['cutoff'] );
+			self::print_windows( $explained, $choice, $moment );
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * The time windows on the earliest date, when windows are asked for (SPEC F9).
+	 *
+	 * @param array<string,mixed> $r      The explain() result.
+	 * @param string              $choice 'delivery' or 'pickup'.
+	 * @param DateTimeImmutable   $moment The moment checked, in store time.
+	 */
+	private static function print_windows( array $r, string $choice, DateTimeImmutable $moment ): void {
+		if ( 'ok' !== $r['status'] ) {
+			return;
+		}
+		$answer = Slots::answer( (string) Settings::get( 'ask_slot' ), (array) Settings::get( $choice . '_slots' ), (string) $r['earliest'], $moment->format( 'Y-m-d' ), $moment->format( 'H:i' ) );
+		if ( null === $answer ) {
+			return;
+		}
+		$date = self::show_date( (string) $r['earliest'] );
+		if ( ! $answer['has_windows'] ) {
+			/* translators: %s: a date. */
+			echo '<p>' . esc_html( sprintf( __( 'Time windows on %s: none set.', 'performant-delivery-date-for-woocommerce' ), $date ) ) . '</p>';
+			return;
+		}
+		if ( $answer['offered'] ) {
+			/* translators: 1: a date, 2: time windows as HH:MM-HH:MM, comma-separated. */
+			echo '<p>' . esc_html( sprintf( __( 'Time windows on %1$s: %2$s', 'performant-delivery-date-for-woocommerce' ), $date, implode( ', ', $answer['offered'] ) ) ) . '</p>';
+		} else {
+			/* translators: %s: a date. */
+			echo '<p>' . esc_html( sprintf( __( 'Time windows on %s: none on this day.', 'performant-delivery-date-for-woocommerce' ), $date ) ) . '</p>';
+		}
+		foreach ( $answer['started'] as $window ) {
+			/* translators: %s: a time window, HH:MM-HH:MM. */
+			echo '<p>' . esc_html( sprintf( __( '%s has started', 'performant-delivery-date-for-woocommerce' ), $window ) ) . '</p>';
+		}
 	}
 
 	/**
