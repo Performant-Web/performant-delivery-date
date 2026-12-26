@@ -93,6 +93,7 @@ This plugin makes no outside requests, has no tracking and sets no cookies. It s
 * Settings screen: ask for a time window (off, optional, required) and the delivery and pickup time windows, one per line, with the errors named by line.
 * Readme: description, FAQ and privacy.
 * Classic checkout: a delivery or pickup date list in the order summary, which follows a shipping method or cart change, and the chosen date is checked again when the order is placed.
+* Classic checkout: a delivery or pickup time row after the date, listing the windows offered on the chosen date, checked again when the order is placed.
 * Block checkout (server side): the date field is registered with WooCommerce's additional checkout fields, the cart's offered dates are in the Store API cart (extensions.perfdd), and the chosen date is checked again when the order is placed.
 * Block checkout: a small script (checkout page only) shows only the cart's dates, the delivery or pickup label, the help text and the first date preselected, and follows shipping method and cart changes.
 * The chosen date is shown on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails (the customer's and the admin's).

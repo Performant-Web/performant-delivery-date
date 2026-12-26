@@ -48,7 +48,7 @@ class ClassicTest extends WP_UnitTestCase {
 		remove_all_filters( 'perfdd_now' );
 		remove_all_filters( 'perfdd_item_lead_days' );
 		update_option( 'timezone_string', '' );
-		unset( $_POST['post_data'], $_POST['perfdd_date'] );
+		unset( $_POST['post_data'], $_POST['perfdd_date'], $_POST['perfdd_slot'] );
 		Rules::reset();
 		Validator::reset();
 		if ( function_exists( 'WC' ) && WC()->cart ) {
@@ -292,6 +292,100 @@ class ClassicTest extends WP_UnitTestCase {
 		};
 		$this->assertSame( array(), $ours( wp_scripts()->queue ) );
 		$this->assertSame( array(), $ours( wp_styles()->queue ) );
+	}
+
+	private const WINDOWS = "09:00-12:00\n13:00-16:00 Sat";
+
+	public function test_slot_row_offers_only_the_windows_of_the_chosen_day() {
+		$this->settings(
+			array(
+				'ask_slot'       => 'optional',
+				'delivery_slots' => self::WINDOWS,
+			)
+		);
+		$this->product();
+		$_POST['post_data'] = 'perfdd_date=2027-03-05&perfdd_date_for=delivery'; // A Friday.
+		$html               = $this->rendered();
+		$this->assertStringContainsString( '<tr class="perfdd-slot">', $html );
+		$this->assertStringContainsString( '>Delivery time</label>', $html );
+		$this->assertStringContainsString( 'name="perfdd_slot"', $html );
+		$this->assertStringContainsString( '<option value="09:00-12:00">09:00-12:00</option>', $html );
+		$this->assertStringNotContainsString( '13:00-16:00', $html );
+		$this->assertStringContainsString( 'No preference', $html );
+		$this->assertStringContainsString( 'class="update_totals_on_change"', $html );
+
+		$_POST['post_data'] = 'perfdd_date=2027-03-06&perfdd_date_for=delivery&perfdd_slot=13%3A00-16%3A00'; // A Saturday.
+		$html               = $this->rendered();
+		$this->assertStringContainsString( '13:00-16:00', $html );
+		$this->assertMatchesRegularExpression( '/<option value="13:00-16:00" selected/', $html );
+	}
+
+	public function test_required_slot_row_has_no_empty_choice() {
+		$this->settings(
+			array(
+				'ask_slot'       => 'required',
+				'delivery_slots' => self::WINDOWS,
+			)
+		);
+		$this->product();
+		$html = $this->rendered();
+		$this->assertStringNotContainsString( 'No preference', $html );
+		$this->assertStringContainsString( '<abbr class="required"', substr( $html, (int) strpos( $html, 'perfdd-slot' ) ) );
+	}
+
+	public function test_no_slot_row_when_off_or_no_window_for_the_date() {
+		$this->settings( array( 'delivery_slots' => self::WINDOWS ) );
+		$this->product();
+		$this->assertStringNotContainsString( 'perfdd-slot', $this->rendered() );
+
+		$this->settings(
+			array(
+				'ask_slot'       => 'optional',
+				'delivery_slots' => '13:00-16:00 Sat',
+			)
+		);
+		$_POST['post_data'] = 'perfdd_date=2027-03-05&perfdd_date_for=delivery';
+		$this->assertStringNotContainsString( 'perfdd-slot', $this->rendered() );
+	}
+
+	public function test_slot_row_adds_no_queries() {
+		global $wpdb;
+		$this->product();
+		$count = function ( array $extra ) use ( $wpdb ): int {
+			$this->settings( $extra );
+			wp_cache_delete( 'perfdd_settings', 'options' );
+			wp_cache_delete( 'perfdd_closed_dates', 'options' );
+			Rules::reset();
+			$before = $wpdb->num_queries;
+			$this->rendered();
+			return $wpdb->num_queries - $before;
+		};
+
+		$this->assertSame(
+			$count( array() ),
+			$count(
+				array(
+					'ask_slot'       => 'optional',
+					'delivery_slots' => self::WINDOWS,
+				)
+			)
+		);
+	}
+
+	public function test_a_forged_window_is_refused_on_validate() {
+		$this->settings(
+			array(
+				'ask_slot'       => 'optional',
+				'delivery_slots' => self::WINDOWS,
+			)
+		);
+		$this->product();
+		$_POST['perfdd_date'] = '2027-03-03';
+		$_POST['perfdd_slot'] = '01:00-02:00';
+		$errors               = new WP_Error();
+		Classic::validate( array(), $errors );
+		$this->assertSame( 'That time is no longer available. Please choose another time.', $errors->get_error_message() );
+		$this->assertSame( 'refused', Validator::last()['slot_status'] );
 	}
 
 	public function test_registered_on_the_review_table_and_validation() {
