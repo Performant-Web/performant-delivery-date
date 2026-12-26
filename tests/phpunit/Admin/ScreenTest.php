@@ -205,6 +205,16 @@ class ScreenTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_diagnostics_section_follows_flagged_orders() {
+		$this->login( 'administrator' );
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		$this->assertMatchesRegularExpression( '/id="perfdd-flagged".*<label for="perfdd-diagnostics" class="screen-reader-text">Diagnostics<\/label>\s*<textarea id="perfdd-diagnostics"[^>]* readonly>/s', $html );
+		$this->assertMatchesRegularExpression( '/id="perfdd-copy-diagnostics" hidden>/', $html );
+		$this->assertStringContainsString( esc_textarea( \Performant\DeliveryDate\Diagnostics::text() ), $html );
+	}
+
 	public function test_header_prints_under_the_title_and_missing_orders_are_listed() {
 		add_filter( 'perfdd_now', static fn() => new \DateTimeImmutable( '2027-03-01 10:00', wp_timezone() ) );
 		\Performant\DeliveryDate\Rules::reset();

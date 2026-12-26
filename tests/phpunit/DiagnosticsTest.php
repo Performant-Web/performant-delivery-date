@@ -7,6 +7,7 @@
 
 namespace Performant\DeliveryDate\Tests;
 
+use Performant\DeliveryDate\Admin\Screen;
 use Performant\DeliveryDate\ClosedDates;
 use Performant\DeliveryDate\Diagnostics;
 use Performant\DeliveryDate\Rules;
@@ -110,5 +111,17 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		remove_filter( 'home_url', $filter );
 		$this->assertStringContainsString( "Home URL: https://shop.example.com\n", $text );
 		$this->assertStringNotContainsString( '/store', $text );
+	}
+
+	public function test_enqueue_only_on_our_screen(): void {
+		Screen::$hook = 'woocommerce_page_perfdd';
+		foreach ( array( 'index.php', 'edit.php' ) as $hook ) {
+			Diagnostics::enqueue( $hook );
+			$this->assertFalse( wp_script_is( 'perfdd-admin-diagnostics', 'enqueued' ) );
+		}
+		Diagnostics::enqueue( 'woocommerce_page_perfdd' );
+		$this->assertTrue( wp_script_is( 'perfdd-admin-diagnostics', 'enqueued' ) );
+		wp_dequeue_script( 'perfdd-admin-diagnostics' );
+		Screen::$hook = '';
 	}
 }
