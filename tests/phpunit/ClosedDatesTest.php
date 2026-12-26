@@ -106,11 +106,33 @@ class ClosedDatesTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_leap_day_span_ending_on_29_february_every_year() {
+		$entries = array( $this->row( '2028-02-20', '2028-02-29', true ) );
+		$this->assertTrue( ClosedDates::is_closed( '2027-02-28', $entries ) );
+		$this->assertFalse( ClosedDates::is_closed( '2027-03-01', $entries ) );
+		$this->assertTrue( ClosedDates::is_closed( '2028-02-29', $entries ) );
+	}
+
+	public function test_all_drops_malformed_stored_entries() {
+		update_option(
+			ClosedDates::OPTION,
+			array(
+				$this->row( '2027-06-01' ),
+				array(
+					'from'   => '2027-02-30',
+					'to'     => '',
+					'yearly' => false,
+				),
+				'junk',
+			),
+			false
+		);
+		$this->assertSame( array( $this->row( '2027-06-01' ) ), ClosedDates::all() );
+	}
+
 	public function test_option_is_not_autoloaded() {
 		ClosedDates::save( array( $this->row( '2027-06-01' ) ) );
-		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- the test reads the raw autoload flag.
-		$autoload = $wpdb->get_var( $wpdb->prepare( "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", ClosedDates::OPTION ) );
-		$this->assertContains( $autoload, array( 'off', 'no' ) );
+		wp_cache_delete( 'alloptions', 'options' );
+		$this->assertArrayNotHasKey( ClosedDates::OPTION, wp_load_alloptions() );
 	}
 }
