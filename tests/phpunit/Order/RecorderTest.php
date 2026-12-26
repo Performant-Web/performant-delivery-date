@@ -406,14 +406,32 @@ class RecorderTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Status, total and product stock are unchanged, and no mail is sent, for every verdict on both checkouts.
+	 * Every verdict crossed with both order storages.
 	 *
-	 * @dataProvider verdicts
+	 * @return array<string,array{array<string,string>,?string,bool,string}>
+	 */
+	public function verdicts_on_both_storages(): array {
+		$sets = array();
+		foreach ( $this->verdicts() as $verdict => $args ) {
+			foreach ( $this->storages() as $storage => $hpos ) {
+				$sets[ $verdict . ' on ' . $storage ] = array_merge( $args, $hpos );
+			}
+		}
+		return $sets;
+	}
+
+	/**
+	 * Status, total and product stock are unchanged, and no mail is sent, for every verdict on both storages.
+	 *
+	 * @dataProvider verdicts_on_both_storages
 	 * @param array<string,string> $settings Settings for this verdict.
 	 * @param string|null          $posted   The posted date.
 	 * @param bool                 $present  Whether the field was in the request.
+	 * @param string               $hpos     Whether HPOS is on.
 	 */
-	public function test_order_status_total_and_stock_are_untouched( array $settings, ?string $posted, bool $present ) {
+	public function test_order_status_total_and_stock_are_untouched( array $settings, ?string $posted, bool $present, string $hpos ) {
+		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
+		update_option( 'woocommerce_custom_orders_table_enabled', $hpos );
 		$this->settings( $settings );
 		$this->verdict( $posted, $present );
 		$product = new \WC_Product_Simple();
@@ -439,6 +457,7 @@ class RecorderTest extends WP_UnitTestCase {
 	}
 
 	// phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+
 	public function test_src_has_no_direct_query_on_order_tables() {
 		$checked = 0;
 		$root    = dirname( __DIR__, 3 ) . '/src';
