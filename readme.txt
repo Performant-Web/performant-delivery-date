@@ -11,12 +11,86 @@ Let shoppers pick a delivery or pickup date at checkout, limited by lead time, c
 
 == Description ==
 
-Performant Delivery Date for WooCommerce is in development and not yet released.
+Performant Delivery Date for WooCommerce lets shoppers choose a delivery date, or a pickup date when they pick local pickup, at checkout. Your rules decide which dates are offered: lead time in business days, a cut-off hour, the weekdays you are open, closed dates and date ranges (optionally every year), and a maximum number of days ahead.
+
+What version 0.1 does:
+
+* Works in the classic checkout and the block checkout.
+* Delivery or pickup rules are separate. The longest lead time wins in a mixed cart.
+* The chosen date is checked again on the server when the order is placed, in your store's time zone.
+* The date shows on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails.
+* You can change a date on the order screen. Each change adds a private order note and keeps the shopper's original date.
+* Orders whose date is now closed or past are flagged "Date no longer open". Nothing changes the date.
+* A status header, a WP-CLI command (`wp performant-dd check`) and Site Health → Info help you check the setup.
+
+Everything here is free: no account, no card, no key.
+
+What it does not do (yet): time slots, limits on deliveries per day or slot, pickup locations, and dates on product, shop or cart pages.
+
+== Installation ==
+
+1. Upload the plugin or install it from the Plugins screen, then activate it.
+2. Go to WooCommerce → Delivery Date, choose "Ask for a date" and save.
+
+Nothing changes at checkout until you save the settings once.
+
+== Frequently Asked Questions ==
+
+= Does it work with the block checkout? =
+
+Yes. The date is a field in the block checkout, and the offered dates follow the cart's shipping method.
+
+= Why does a shopper see "That date is no longer available. Please choose another date."? =
+
+The date was checked again when the order was placed, and it was closed, past or outside the rules by then. The shopper chooses another date and the order is not stored with the old one.
+
+= Why does a shopper see "Please choose a delivery date." or "Please choose a pickup date."? =
+
+"Required" is on and dates are offered, so a date must be chosen. Turn off "Required" if you do not want to refuse orders without a date.
+
+= Why does an order have no date: "No delivery date was available at checkout."? =
+
+No date was open within the maximum days ahead, so the field was not required and the order went through. The plugin never blocks an order for this. A private order note records it, and the status header shows a warning.
+
+= Why does the block checkout say "No delivery date can be offered right now. You can still place your order."? =
+
+Same as above: no date is open at the moment. The shopper can still place the order.
+
+= Where is "The date field is not in the block checkout." coming from? =
+
+The status header shows this when the date field is not registered in the block checkout. Update WooCommerce to the version the plugin needs, then check the status header again.
+
+= What does "Please type the delivery date you want in the order notes." mean? =
+
+With "Fall back to the order notes" on, the classic checkout asks for the date in the order notes when its date field could not be shown. An order placed this way starts its note with "Delivery date wanted:".
+
+= Why is a holiday offered? =
+
+You have no closed dates in the next 12 months, so every open weekday is offered, holidays included. Add the holidays under closed dates. The status header says "No closed dates in the next 12 months: every open weekday is offered, holidays included."
+
+= What is "Date no longer open" on an order? =
+
+The date was closed or is now in the past, after the shopper chose it. The plugin keeps the date and only flags the order. Change it on the order screen if you need to.
+
+= Does the plugin send emails? =
+
+No. The date appears in WooCommerce's own order emails. To tell a customer about a date, use "Copy to customer note" on the order screen and send it with WooCommerce.
+
+= Where do I get help? =
+
+Ask on the plugin's support forum on WordPress.org. Include the versions and settings shown under Site Health → Info, which hold no information about your customers.
+
+== Privacy ==
+
+This plugin makes no outside requests, has no tracking and sets no cookies. It stores the chosen date and whether it was delivery or pickup on each order, in your own database.
+
+== Changelog ==
 
 == Changelog ==
 
 = 0.1.0 =
 * In development.
+* Readme: description, FAQ and privacy.
 * Classic checkout: a delivery or pickup date list in the order summary, which follows a shipping method or cart change, and the chosen date is checked again when the order is placed.
 * Block checkout (server side): the date field is registered with WooCommerce's additional checkout fields, the cart's offered dates are in the Store API cart (extensions.perfdd), and the chosen date is checked again when the order is placed.
 * Block checkout: a small script (checkout page only) shows only the cart's dates, the delivery or pickup label, the help text and the first date preselected, and follows shipping method and cart changes.
