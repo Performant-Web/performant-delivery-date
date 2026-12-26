@@ -35,6 +35,9 @@ class CalendarExamplesTest extends WP_UnitTestCase {
 		$file = json_decode( (string) file_get_contents( dirname( __DIR__ ) . '/fixtures/calendar.json' ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 		$out  = array();
 		foreach ( $file['examples'] as $line ) {
+			if ( ! isset( $line['checks'][0]['rules'] ) ) {
+				continue; // W13 to W16 are slot examples, run by SlotsTest.
+			}
 			foreach ( $line['checks'] as $i => $check ) {
 				$out[ $line['id'] . '.' . ( $i + 1 ) ] = array( $check );
 			}
@@ -42,9 +45,9 @@ class CalendarExamplesTest extends WP_UnitTestCase {
 		return $out;
 	}
 
-	public function test_fixture_ids_are_w1_to_w12() {
+	public function test_fixture_ids_include_w1_to_w12() {
 		$file = json_decode( (string) file_get_contents( dirname( __DIR__ ) . '/fixtures/calendar.json' ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-		$this->assertSame( array_map( static fn( $n ) => 'W' . $n, range( 1, 12 ) ), array_column( $file['examples'], 'id' ) );
+		$this->assertSame( array_map( static fn( $n ) => 'W' . $n, range( 1, 12 ) ), array_slice( array_column( $file['examples'], 'id' ), 0, 12 ) );
 	}
 
 	/**

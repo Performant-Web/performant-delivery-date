@@ -466,6 +466,127 @@
 					}
 				}
 			]
+		},
+		{
+			"id": "W13",
+			"what": "window offered on every open day",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-01T10:00:00-05:00",
+					"slots": [
+						{
+							"from": "09:00",
+							"to": "12:00",
+							"days": []
+						}
+					],
+					"date": "2027-03-05",
+					"weekday": 5,
+					"expect": {
+						"slots": {
+							"offered": [
+								"09:00-12:00"
+							],
+							"started": []
+						}
+					}
+				}
+			]
+		},
+		{
+			"id": "W14",
+			"what": "Sat-only window not offered on a Friday",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-01T10:00:00-05:00",
+					"slots": [
+						{
+							"from": "09:00",
+							"to": "12:00",
+							"days": [
+								6
+							]
+						}
+					],
+					"date": "2027-03-05",
+					"weekday": 5,
+					"expect": {
+						"slots": {
+							"offered": [],
+							"started": []
+						}
+					}
+				}
+			]
+		},
+		{
+			"id": "W15",
+			"what": "today at 10:00: morning started, afternoon offered",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-01T10:00:00-05:00",
+					"slots": [
+						{
+							"from": "09:00",
+							"to": "12:00",
+							"days": []
+						},
+						{
+							"from": "13:00",
+							"to": "16:00",
+							"days": []
+						}
+					],
+					"date": "2027-03-01",
+					"weekday": 1,
+					"expect": {
+						"slots": {
+							"offered": [
+								"13:00-16:00"
+							],
+							"started": [
+								"09:00-12:00"
+							]
+						}
+					}
+				}
+			]
+		},
+		{
+			"id": "W16",
+			"what": "a later date: both offered",
+			"checks": [
+				{
+					"tz": "America/Toronto",
+					"moment": "2027-03-01T10:00:00-05:00",
+					"slots": [
+						{
+							"from": "09:00",
+							"to": "12:00",
+							"days": []
+						},
+						{
+							"from": "13:00",
+							"to": "16:00",
+							"days": []
+						}
+					],
+					"date": "2027-03-02",
+					"weekday": 2,
+					"expect": {
+						"slots": {
+							"offered": [
+								"09:00-12:00",
+								"13:00-16:00"
+							],
+							"started": []
+						}
+					}
+				}
+			]
 		}
 	]
 }

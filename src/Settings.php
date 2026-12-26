@@ -16,6 +16,8 @@ final class Settings {
 	public const OPTION = 'perfdd_settings';
 
 	private const ASK_CHOICES = array( 'off', 'delivery', 'pickup', 'both' );
+	private const SLOT_ASK    = array( 'off', 'optional', 'required' );
+	private const SLOT_KEYS   = array( 'delivery_slots', 'pickup_slots' );
 	private const BOOL_KEYS   = array( 'required', 'notes_fallback', 'preselect', 'keep_data' );
 	private const DAY_KEYS    = array( 'delivery_days', 'pickup_days' );
 	private const LEAD_KEYS   = array( 'delivery_lead', 'pickup_lead' );
@@ -49,6 +51,9 @@ final class Settings {
 			'help'           => '',
 			'preselect'      => true,
 			'keep_data'      => false,
+			'ask_slot'       => 'off',
+			'delivery_slots' => array(),
+			'pickup_slots'   => array(),
 		);
 	}
 
@@ -123,6 +128,9 @@ final class Settings {
 			if ( ! array_key_exists( $key, $input ) && ! $always ) {
 				continue;
 			}
+			if ( in_array( $key, self::SLOT_KEYS, true ) ) {
+				continue;
+			}
 			$result = self::check( $key, $input[ $key ] ?? null, true );
 			if ( null === $result['error'] ) {
 				$clean[ $key ] = $result['value'];
@@ -130,10 +138,39 @@ final class Settings {
 				$errors[ $key ] = $result['error'];
 			}
 		}
+		self::validate_slots( $input, $clean, $errors );
 		return array(
 			'clean'  => $clean,
 			'errors' => $errors,
 		);
+	}
+
+	/**
+	 * Check the slot text boxes against the open days of this same submission (SPEC F9).
+	 *
+	 * @param array<string,mixed>  $input  Form post.
+	 * @param array<string,mixed>  $clean  Valid values so far.
+	 * @param array<string,string> $errors Errors so far.
+	 */
+	private static function validate_slots( array $input, array &$clean, array &$errors ): void {
+		foreach ( self::SLOT_KEYS as $key ) {
+			if ( ! array_key_exists( $key, $input ) ) {
+				continue;
+			}
+			$choice   = 'delivery_slots' === $key ? 'delivery' : 'pickup';
+			$days_key = $choice . '_days';
+			$open     = $clean[ $days_key ] ?? self::get( $days_key );
+			if ( ! is_string( $input[ $key ] ) ) {
+				$errors[ $key ] = 'Enter one time window per line.';
+				continue;
+			}
+			$parsed = Slots::parse( $input[ $key ], (array) $open, $choice );
+			if ( $parsed['errors'] ) {
+				$errors[ $key ] = implode( ' ', $parsed['errors'] );
+			} else {
+				$clean[ $key ] = $parsed['slots'];
+			}
+		}
 	}
 
 	/**
@@ -195,7 +232,14 @@ final class Settings {
 			return null !== $text && mb_strlen( $text ) <= 100 ? $ok( $text ) : $fail( __( 'Use 100 characters or fewer.', 'performant-delivery-date-for-woocommerce' ) );
 		}
 
+		if ( in_array( $key, self::SLOT_KEYS, true ) ) {
+			// Only stored lists come here; form text goes through validate_slots().
+			return Slots::readable( $raw ) ? $ok( array_values( $raw ) ) : $fail( '' );
+		}
+
 		switch ( $key ) {
+			case 'ask_slot':
+				return in_array( $raw, self::SLOT_ASK, true ) ? $ok( $raw ) : $fail( __( 'Choose whether to ask for a time window.', 'performant-delivery-date-for-woocommerce' ) );
 			case 'ask':
 				return in_array( $raw, self::ASK_CHOICES, true ) ? $ok( $raw ) : $fail( __( 'Choose when to ask for a date.', 'performant-delivery-date-for-woocommerce' ) );
 			case 'cutoff':
