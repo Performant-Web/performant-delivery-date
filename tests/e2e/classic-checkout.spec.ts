@@ -40,8 +40,18 @@ async function writeForm( page: Page, state: FormState ): Promise< void > {
 	await expect( page.getByText( 'Settings saved.' ) ).toBeVisible();
 }
 
-function ymd( offsetDays: number ): string {
-	return new Date( Date.now() + offsetDays * 86_400_000 ).toISOString().slice( 0, 10 );
+/** Today's calendar date in UTC, from the server's Date header on the checkout response (never the test runner's clock). */
+function serverToday( response: { headers(): Record< string, string > } | null ): string {
+	const header = response?.headers()[ 'date' ];
+	if ( ! header ) {
+		throw new Error( 'The checkout response has no Date header to take today from' );
+	}
+	return new Date( header ).toISOString().slice( 0, 10 );
+}
+
+/** Calendar date arithmetic on a YYYY-MM-DD string, in UTC. */
+function addDays( day: string, offsetDays: number ): string {
+	return new Date( Date.parse( `${ day }T00:00:00Z` ) + offsetDays * 86_400_000 ).toISOString().slice( 0, 10 );
 }
 
 test.describe( 'classic checkout', () => {
@@ -125,15 +135,18 @@ test.describe( 'classic checkout', () => {
 		const guest = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		const shop = await guest.newPage();
 		await shop.goto( `/?add-to-cart=${ productId }` );
-		await shop.goto( `/?page_id=${ pageId }` );
+		// The Date header of this response is the clock the page used; the few seconds until the
+		// method change below are accepted and not a source of flakiness.
+		const checkout = await shop.goto( `/?page_id=${ pageId }` );
+		const today = serverToday( checkout );
 
 		const row = shop.locator( 'tr.perfdd-date' );
 		await expect( row.getByText( 'Delivery date' ) ).toBeVisible();
-		await expect( shop.locator( '#perfdd_date' ) ).toHaveValue( ymd( 1 ) );
+		await expect( shop.locator( '#perfdd_date' ) ).toHaveValue( addDays( today, 1 ) );
 
 		await shop.locator( 'input.shipping_method[value^="local_pickup"]' ).check();
 		await expect( row.getByText( 'Pickup date' ) ).toBeVisible();
-		await expect( shop.locator( '#perfdd_date' ) ).toHaveValue( ymd( 0 ) );
+		await expect( shop.locator( '#perfdd_date' ) ).toHaveValue( today );
 
 		await shop.locator( '#billing_first_name' ).fill( 'Ada' );
 		await shop.locator( '#billing_last_name' ).fill( 'Guest' );
@@ -143,8 +156,10 @@ test.describe( 'classic checkout', () => {
 		await shop.locator( '#billing_phone' ).fill( '5555550100' );
 		await shop.locator( '#billing_email' ).fill( 'guest@example.com' );
 		const cod = shop.locator( '#payment_method_cod' );
+		// The COD step appears only when the gateway is offered; the annotation says whether it ran.
 		if ( await cod.isVisible() ) {
 			await cod.check();
+			test.info().annotations.push( { type: 'branch', description: 'cod checked' } );
 		}
 		await shop.locator( '#place_order' ).click();
 		await expect( shop ).toHaveURL( /order-received/, { timeout: 30_000 } );
