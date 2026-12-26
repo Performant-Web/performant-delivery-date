@@ -72,6 +72,25 @@ class SlotsTest extends TestCase {
 		$this->assertSame( '09:00-12:00', Slots::text( $r['slots'][1] ) );
 	}
 
+	public function test_answer_is_null_when_windows_are_off() {
+		$slots = Slots::parse( '09:00-12:00', array( 1 ), 'delivery' )['slots'];
+		$this->assertNull( Slots::answer( 'off', $slots, '2027-03-01', '2027-03-01', '10:00' ) );
+	}
+
+	public function test_answer_offered_started_and_no_windows() {
+		$slots  = Slots::parse( "09:00-12:00\n13:00-16:00 Tue", array( 1, 2 ), 'delivery' )['slots'];
+		$monday = Slots::answer( 'optional', $slots, '2027-03-01', '2027-03-01', '10:00' );
+		$this->assertTrue( $monday['has_windows'] );
+		$this->assertSame( array(), $monday['offered'] );
+		$this->assertSame( array( '09:00-12:00' ), $monday['started'] );
+		$tuesday = Slots::answer( 'optional', $slots, '2027-03-02', '2027-03-01', '10:00' );
+		$this->assertSame( array( '09:00-12:00', '13:00-16:00' ), $tuesday['offered'] );
+		$this->assertSame( array(), $tuesday['started'] );
+		$none = Slots::answer( 'required', array(), '2027-03-01', '2027-03-01', '10:00' );
+		$this->assertFalse( $none['has_windows'] );
+		$this->assertSame( array(), $none['offered'] );
+	}
+
 	/**
 	 * Lines that must be refused.
 	 *

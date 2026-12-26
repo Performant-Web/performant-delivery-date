@@ -102,4 +102,78 @@ class CliTest extends WP_UnitTestCase {
 		Cli::lines( $this->args( '2', '2027-03-01 10:00', 'pickup' ) );
 		$this->assertSame( $before, $count() );
 	}
+
+	/**
+	 * Save the ask setting and delivery windows.
+	 *
+	 * @param string                         $ask      ask_slot value.
+	 * @param array<int,array<string,mixed>> $delivery Delivery windows.
+	 */
+	private function save_windows( string $ask, array $delivery ): void {
+		update_option(
+			Settings::OPTION,
+			array(
+				'ask_slot'       => $ask,
+				'delivery_slots' => $delivery,
+			)
+		);
+	}
+
+	public function test_windows_offered_and_started_on_the_earliest_date() {
+		$this->save_windows(
+			'optional',
+			array(
+				array(
+					'from' => '09:00',
+					'to'   => '12:00',
+					'days' => array(),
+				),
+				array(
+					'from' => '13:00',
+					'to'   => '16:00',
+					'days' => array(),
+				),
+			)
+		);
+		$before = get_option( Settings::OPTION );
+		$r      = Cli::lines( $this->args( '0', '2027-03-01 10:00' ) );
+		$this->assertTrue( $r['ok'] );
+		$this->assertContains( 'Time windows on ' . $this->day( '2027-03-01' ) . ': 13:00-16:00', $r['lines'] );
+		$this->assertContains( '09:00-12:00 has started', $r['lines'] );
+		$this->assertSame( $before, get_option( Settings::OPTION ), 'Check a date must not change the settings.' );
+	}
+
+	public function test_window_empty_states() {
+		$this->save_windows( 'optional', array() );
+		$r = Cli::lines( $this->args( '0', '2027-03-01 10:00' ) );
+		$this->assertContains( 'Time windows on ' . $this->day( '2027-03-01' ) . ': none set.', $r['lines'] );
+
+		$this->save_windows(
+			'optional',
+			array(
+				array(
+					'from' => '09:00',
+					'to'   => '12:00',
+					'days' => array( 2 ),
+				),
+			)
+		);
+		$r = Cli::lines( $this->args( '0', '2027-03-01 10:00' ) );
+		$this->assertContains( 'Time windows on ' . $this->day( '2027-03-01' ) . ': none on this day.', $r['lines'] );
+	}
+
+	public function test_no_window_line_when_windows_are_off() {
+		$this->save_windows(
+			'off',
+			array(
+				array(
+					'from' => '13:00',
+					'to'   => '16:00',
+					'days' => array(),
+				),
+			)
+		);
+		$r = Cli::lines( $this->args( '0', '2027-03-01 10:00' ) );
+		$this->assertStringNotContainsString( 'Time windows', implode( "\n", $r['lines'] ) );
+	}
 }

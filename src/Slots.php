@@ -7,6 +7,9 @@
 
 namespace Performant\DeliveryDate;
 
+use DateTimeImmutable;
+use DateTimeZone;
+
 /**
  * Pure: no WordPress call inside. Inputs come as arguments, as with Calendar, so the messages
  * here are plain English; the screen that shows them is the place to translate.
@@ -109,6 +112,26 @@ final class Slots {
 			'offered' => $offered,
 			'started' => $started,
 		);
+	}
+
+	/**
+	 * What "Check a date" says about the windows on the earliest date; null when windows are not asked for.
+	 *
+	 * @param string           $ask         The ask_slot setting: off, optional or required.
+	 * @param array<int,mixed> $slots       Stored slots for the choice.
+	 * @param string           $ymd         The earliest date, Y-m-d.
+	 * @param string           $store_today The store's date, Y-m-d.
+	 * @param string           $store_time  The store's time, HH:MM.
+	 * @return array{has_windows: bool, offered: string[], started: string[]}|null
+	 */
+	public static function answer( string $ask, array $slots, string $ymd, string $store_today, string $store_time ): ?array {
+		if ( 'off' === $ask ) {
+			return null;
+		}
+		$weekday = (int) ( new DateTimeImmutable( $ymd . ' 12:00:00', new DateTimeZone( 'UTC' ) ) )->format( 'N' );
+		return array(
+			'has_windows' => array() !== $slots,
+		) + self::offered( $slots, $ymd, $weekday, $store_today, $store_time );
 	}
 
 	/**
