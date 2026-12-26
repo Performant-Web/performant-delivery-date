@@ -37,6 +37,7 @@ final class Status {
 			self::closed_line(),
 			self::missing_line(),
 			self::slot_missing_line(),
+			self::slot_lines(),
 			self::flagged_line()
 		);
 		if ( array() === $lines ) {
@@ -225,6 +226,65 @@ final class Status {
 				'link'      => '#perfdd-slot-missing',
 				'link_text' => __( 'See the orders', 'performant-delivery-date-for-woocommerce' ),
 			),
+		);
+	}
+
+	/**
+	 * Amber lines for time windows: a saved list that cannot be read, or a choice that is asked for a date and has none.
+	 * An unreadable list is reported whatever 'ask' is, and replaces that choice's "has none" line.
+	 *
+	 * @return list<array<string,string>>
+	 */
+	private static function slot_lines(): array {
+		if ( 'off' === Settings::get( 'ask_slot' ) ) {
+			return array();
+		}
+		$ask   = Settings::get( 'ask' );
+		$lines = array();
+		foreach ( array( 'delivery', 'pickup' ) as $choice ) {
+			if ( self::slots_unreadable( $choice ) ) {
+				$lines[] = self::slot_line( $choice, true );
+			} elseif ( in_array( $ask, array( 'both', $choice ), true ) && array() === Settings::get( $choice . '_slots' ) ) {
+				$lines[] = self::slot_line( $choice, false );
+			}
+		}
+		return $lines;
+	}
+
+	/**
+	 * Whether a choice's saved window list is there but cannot be read. Settings reads such a list as none.
+	 *
+	 * @param string $choice 'delivery' or 'pickup'.
+	 */
+	private static function slots_unreadable( string $choice ): bool {
+		$stored = get_option( Settings::OPTION, array() );
+		$key    = $choice . '_slots';
+		if ( ! is_array( $stored ) || ! array_key_exists( $key, $stored ) || array() === $stored[ $key ] ) {
+			return false;
+		}
+		return ! Slots::readable( $stored[ $key ] );
+	}
+
+	/**
+	 * The amber text for one choice's time windows: unreadable, or none.
+	 *
+	 * @param string $choice     'delivery' or 'pickup'.
+	 * @param bool   $unreadable Whether the saved list cannot be read.
+	 * @return array<string,string>
+	 */
+	private static function slot_line( string $choice, bool $unreadable ): array {
+		if ( $unreadable ) {
+			$text = 'pickup' === $choice
+				? __( 'The saved pickup time windows cannot be read, so none are offered. Save them again below.', 'performant-delivery-date-for-woocommerce' )
+				: __( 'The saved delivery time windows cannot be read, so none are offered. Save them again below.', 'performant-delivery-date-for-woocommerce' );
+		} else {
+			$text = 'pickup' === $choice
+				? __( 'Time windows are on but pickup has none.', 'performant-delivery-date-for-woocommerce' )
+				: __( 'Time windows are on but delivery has none.', 'performant-delivery-date-for-woocommerce' );
+		}
+		return array(
+			'colour' => 'amber',
+			'text'   => $text,
 		);
 	}
 

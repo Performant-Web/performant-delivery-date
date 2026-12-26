@@ -169,4 +169,121 @@ class StatusTest extends WP_UnitTestCase {
 		$this->assertSame( Status::GUIDE, $line['link'] );
 		$this->assertSame( 'red', Status::worst() );
 	}
+
+	/**
+	 * Settings with time windows on, a closed date so no closed-dates line shows, and the given slots.
+	 *
+	 * @param array<string,mixed> $extra Settings to add.
+	 */
+	private function asking_for_slots( array $extra ): void {
+		$this->close( '2027-03-31' );
+		update_option(
+			Settings::OPTION,
+			array_merge(
+				array(
+					'ask'      => 'both',
+					'ask_slot' => 'optional',
+				),
+				$extra
+			)
+		);
+	}
+
+	private function window(): array {
+		return array(
+			array(
+				'from' => '09:00',
+				'to'   => '12:00',
+				'days' => array( 1, 2, 3, 4, 5 ),
+			),
+		);
+	}
+
+	public function test_a_choice_asked_for_a_date_with_no_time_windows_has_an_amber_line() {
+		$this->asking_for_slots(
+			array(
+				'delivery_slots' => $this->window(),
+			)
+		);
+		$this->assertSame( array( 'Time windows are on but pickup has none.' ), $this->texts() );
+		$lines = Status::lines();
+		$this->assertSame( 'amber', $lines[0]['colour'] );
+		$this->assertSame( 'amber', Status::worst() );
+	}
+
+	public function test_a_choice_not_asked_for_a_date_has_no_none_line() {
+		$this->asking_for_slots(
+			array(
+				'ask'            => 'delivery',
+				'delivery_slots' => $this->window(),
+			)
+		);
+		$this->assertSame( array( 'Shoppers choose a date at checkout.' ), $this->texts() );
+	}
+
+	public function test_no_none_line_when_time_windows_are_off_or_ask_is_off() {
+		$this->asking_for_slots(
+			array(
+				'ask_slot' => 'off',
+			)
+		);
+		$this->assertSame( array( 'Shoppers choose a date at checkout.' ), $this->texts() );
+		update_option(
+			Settings::OPTION,
+			array(
+				'ask'      => 'off',
+				'ask_slot' => 'optional',
+			)
+		);
+		$this->assertSame( array( 'Not asking for a date yet.' ), $this->texts() );
+	}
+
+	public function test_the_delivery_and_pickup_none_lines_come_in_that_order() {
+		$this->asking_for_slots(
+			array(
+				'delivery_slots' => array(),
+				'pickup_slots'   => array(),
+			)
+		);
+		$this->assertSame(
+			array( 'Time windows are on but delivery has none.', 'Time windows are on but pickup has none.' ),
+			$this->texts()
+		);
+	}
+
+	public function test_an_unreadable_window_list_is_amber_and_is_not_also_a_none_line() {
+		$this->asking_for_slots(
+			array(
+				'delivery_slots' => 'x',
+			)
+		);
+		$this->assertSame(
+			array( 'The saved delivery time windows cannot be read, so none are offered. Save them again below.', 'Time windows are on but pickup has none.' ),
+			$this->texts()
+		);
+	}
+
+	public function test_an_unreadable_pickup_list_is_named_as_pickup() {
+		$this->asking_for_slots(
+			array(
+				'ask'          => 'pickup',
+				'pickup_slots' => array( array( 'from' => '09:00' ) ),
+			)
+		);
+		$this->assertSame(
+			array( 'The saved pickup time windows cannot be read, so none are offered. Save them again below.' ),
+			$this->texts()
+		);
+	}
+
+	public function test_no_slot_line_when_every_choice_has_windows() {
+		$this->asking_for_slots(
+			array(
+				'delivery_slots' => $this->window(),
+				'pickup_slots'   => $this->window(),
+			)
+		);
+		$this->assertSame( array( 'Shoppers choose a date at checkout.' ), $this->texts() );
+		$this->assertSame( 'green', Status::worst() );
+	}
 }
