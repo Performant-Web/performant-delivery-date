@@ -1,6 +1,6 @@
 <?php
 /**
- * WooCommerce requirement, clean disable, feature declarations and uninstall (SPEC §14).
+ * WooCommerce requirement, clean disable, feature declarations, privacy text (SPEC §13) and uninstall (SPEC §14).
  *
  * @package Performant\DeliveryDate
  */
@@ -81,6 +81,20 @@ final class Lifecycle {
 		}
 		// Built with esc_html() in notice_html().
 		echo self::notice_html( Requirements::woocommerce_unmet( self::woocommerce_version() ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	}
+
+	/**
+	 * Add the suggested privacy-policy text to WordPress's Privacy Policy Guide (SPEC §13). Runs on admin_init.
+	 * No exporter or eraser: the date lives only on the order, which WooCommerce's order erasure removes.
+	 *
+	 * @return void
+	 */
+	public static function privacy_text() {
+		if ( ! function_exists( 'wp_add_privacy_policy_content' ) ) {
+			return;
+		}
+		$text = __( 'When you place an order and choose a delivery or pickup date, this store saves that date on your order, with whether it is a delivery or a pickup. It is kept with the order for as long as the store keeps the order, and it is removed when the order is erased. No cookie or other record about you is kept for this.', 'performant-delivery-date-for-woocommerce' );
+		wp_add_privacy_policy_content( 'Performant Delivery Date for WooCommerce', wp_kses_post( wpautop( $text ) ) );
 	}
 
 	/**

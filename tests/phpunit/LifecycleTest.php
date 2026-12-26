@@ -86,4 +86,28 @@ class LifecycleTest extends WP_UnitTestCase {
 		// Reads the options table directly to see every perfdd_ row, including ones no API exposes; a test, so no cache.
 		return $wpdb->get_col( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE 'perfdd\\_%' ORDER BY option_name" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Constant table name and pattern.
 	}
+
+	/**
+	 * The suggested privacy-policy text is on WordPress's Privacy Policy Guide after admin_init (SPEC §13, §15 question 5).
+	 */
+	public function test_privacy_text_is_registered_on_admin_init() {
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		require_once ABSPATH . 'wp-admin/includes/class-wp-privacy-policy-content.php';
+		$this->assertNotFalse( has_action( 'admin_init', array( Lifecycle::class, 'privacy_text' ) ) );
+
+		set_current_screen( 'dashboard' ); // wp_add_privacy_policy_content() works only in wp-admin.
+		remove_all_actions( 'admin_init' );
+		add_action( 'admin_init', array( Lifecycle::class, 'privacy_text' ) );
+		do_action( 'admin_init' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Firing core's hook.
+
+		$approved = 'When you place an order and choose a delivery or pickup date, this store saves that date on your order, with whether it is a delivery or a pickup. It is kept with the order for as long as the store keeps the order, and it is removed when the order is erased. No cookie or other record about you is kept for this.';
+		$found    = array_filter(
+			\WP_Privacy_Policy_Content::get_suggested_policy_text(),
+			static function ( $entry ) {
+				return 'Performant Delivery Date for WooCommerce' === $entry['plugin_name'];
+			}
+		);
+		$this->assertCount( 1, $found );
+		$this->assertStringContainsString( $approved, current( $found )['policy_text'] );
+	}
 }

@@ -31,6 +31,9 @@ final class Plugin {
 		// The action fires only when WooCommerce is active, at its init, which comes after plugins_loaded.
 		add_action( 'before_woocommerce_init', array( Lifecycle::class, 'declare_compatibility' ) );
 
+		// The order data stays while WooCommerce is away, so the privacy text is offered either way.
+		add_action( 'admin_init', array( Lifecycle::class, 'privacy_text' ) );
+
 		if ( ! Lifecycle::ready() ) {
 			add_action( 'admin_notices', array( Lifecycle::class, 'render_notice' ) );
 			return;
