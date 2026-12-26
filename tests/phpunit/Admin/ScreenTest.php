@@ -191,6 +191,49 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertDoesNotMatchRegularExpression( '/name="perfdd_closed\[0\]\[from\]"[^>]*aria-invalid/', $html );
 	}
 
+	public function test_slot_windows_are_saved_and_a_refused_list_keeps_the_earlier_one() {
+		$id                               = $this->login( 'shop_manager' );
+		$post                             = $this->valid_post();
+		$post['perfdd']['delivery_slots'] = "09:00-12:00\n13:00-16:00 Sat";
+		$this->assertStringContainsString( 'saved=1', $this->submit( $post ) );
+		$this->assertSame( array( '09:00-12:00', '13:00-16:00' ), array_map( array( \Performant\DeliveryDate\Slots::class, 'text' ), Settings::get( 'delivery_slots' ) ) );
+
+		$post['perfdd']['delivery_slots'] = '12:00-09:00';
+		$this->assertStringNotContainsString( 'saved=1', $this->submit( $post ) );
+		$this->assertCount( 2, Settings::get( 'delivery_slots' ) );
+		$stored = get_transient( 'perfdd_err_' . $id );
+		$this->assertStringContainsString( 'Line 1', $stored['settings']['delivery_slots'] );
+
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		$this->assertStringContainsString( 'Line 1', $html );
+		$this->assertStringContainsString( '>12:00-09:00</textarea>', $html );
+	}
+
+	public function test_slots_not_saved_without_permission_or_nonce() {
+		$post                             = $this->valid_post();
+		$post['perfdd']['delivery_slots'] = '09:00-12:00';
+		$this->login( 'subscriber' );
+		$this->submit( $post );
+		$this->assertSame( array(), Settings::get( 'delivery_slots' ) );
+		$this->login( 'shop_manager' );
+		$this->submit( $post, false );
+		$this->assertSame( array(), Settings::get( 'delivery_slots' ) );
+	}
+
+	public function test_empty_state_asks_for_a_window() {
+		$this->login( 'shop_manager' );
+		$post                       = $this->valid_post();
+		$post['perfdd']['ask_slot'] = 'optional';
+		$this->submit( $post );
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		$this->assertStringContainsString( 'Add at least one time window to ask for a time.', $html );
+		$this->assertStringContainsString( 'Not used while pickup dates are off.', $html );
+	}
+
 	public function test_page_preselects_both_before_first_save_and_enqueues_nothing() {
 		$this->login( 'administrator' );
 		ob_start();

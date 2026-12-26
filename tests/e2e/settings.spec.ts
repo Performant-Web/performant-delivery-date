@@ -27,3 +27,16 @@ test( 'save settings and closed dates, then a refused save keeps the earlier val
 	await expect( page.getByText( 'Pick at least one open weekday.' ) ).toBeVisible();
 	await expect( page.locator( 'input[name="perfdd[delivery_days][]"][value="6"]' ) ).toBeChecked();
 } );
+
+test( 'time windows: set Required, save two windows, reload and see them', async ( { page } ) => {
+	await page.goto( '/wp-admin/admin.php?page=perfdd' );
+	await page.getByLabel( 'Ask for a date' ).selectOption( { label: 'For delivery orders' } );
+	await page.getByLabel( 'Ask for a time window' ).selectOption( { label: 'Required' } );
+	await page.getByLabel( 'Delivery time windows' ).fill( '09:00-12:00\n13:00-16:00' );
+	await page.getByRole( 'button', { name: 'Save changes' } ).click();
+	await expect( page.getByText( 'Settings saved.' ) ).toBeVisible();
+
+	await page.reload();
+	await expect( page.getByLabel( 'Ask for a time window' ) ).toHaveValue( 'required' );
+	await expect( page.getByLabel( 'Delivery time windows' ) ).toHaveValue( '09:00-12:00\n13:00-16:00' );
+} );

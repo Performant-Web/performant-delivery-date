@@ -160,6 +160,8 @@ final class Diagnostics {
 		foreach ( Settings::all() as $key => $value ) {
 			if ( is_bool( $value ) ) {
 				$value = self::yes_no( $value );
+			} elseif ( is_array( $value ) && in_array( $key, array( 'delivery_slots', 'pickup_slots' ), true ) ) {
+				$value = implode( ', ', array_map( static fn( array $slot ): string => Slots::text( $slot ), $value ) );
 			} elseif ( is_array( $value ) ) {
 				$value = implode( ', ', array_map( static fn( $d ): string => $names[ $d ] ?? (string) $d, $value ) );
 			}
