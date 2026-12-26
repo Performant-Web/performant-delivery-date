@@ -40,8 +40,18 @@ async function writeForm( page: Page, state: FormState ): Promise< void > {
 	await expect( page.getByText( 'Settings saved.' ) ).toBeVisible();
 }
 
-function ymd( offsetDays: number ): string {
-	return new Date( Date.now() + offsetDays * 86_400_000 ).toISOString().slice( 0, 10 );
+/** Today's calendar date in UTC, from the server's Date header on the checkout response (never the test runner's clock). */
+function serverToday( response: { headers(): Record< string, string > } | null ): string {
+	const header = response?.headers()[ 'date' ];
+	if ( ! header ) {
+		throw new Error( 'The checkout response has no Date header to take today from' );
+	}
+	return new Date( header ).toISOString().slice( 0, 10 );
+}
+
+/** Calendar date arithmetic on a YYYY-MM-DD string, in UTC. */
+function addDays( day: string, offsetDays: number ): string {
+	return new Date( Date.parse( `${ day }T00:00:00Z` ) + offsetDays * 86_400_000 ).toISOString().slice( 0, 10 );
 }
 
 test.describe( 'block checkout', () => {
@@ -122,16 +132,19 @@ test.describe( 'block checkout', () => {
 		const guest = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		const shop = await guest.newPage();
 		await shop.goto( `/?add-to-cart=${ productId }` );
-		await shop.goto( `/?page_id=${ checkoutId }` );
+		// The Date header of this response is the clock the page used; the few seconds until the
+		// method change below are accepted and not a source of flakiness.
+		const checkout = await shop.goto( `/?page_id=${ checkoutId }` );
+		const today = serverToday( checkout );
 
 		const field = shop.locator( '#order-perfdd-date' );
 		await expect( shop.locator( 'label[for="order-perfdd-date"]' ) ).toHaveText( /^Delivery date/ );
-		await expect( field ).toHaveValue( ymd( 1 ) );
-		await expect( field.locator( `option[value="${ ymd( 0 ) }"]` ) ).toHaveCount( 0 );
+		await expect( field ).toHaveValue( addDays( today, 1 ) );
+		await expect( field.locator( `option[value="${ today }"]` ) ).toHaveCount( 0 );
 
 		await shop.getByRole( 'radio', { name: /Local pickup/ } ).check();
 		await expect( shop.locator( 'label[for="order-perfdd-date"]' ) ).toHaveText( /^Pickup date/ );
-		await expect( field ).toHaveValue( ymd( 0 ) );
+		await expect( field ).toHaveValue( today );
 		const shown = ( await field.locator( 'option:checked' ).textContent() ) ?? '';
 		expect( shown ).not.toBe( '' );
 
@@ -142,15 +155,18 @@ test.describe( 'block checkout', () => {
 		await address.getByLabel( 'Address', { exact: true } ).fill( '1 Main Street' );
 		await address.getByLabel( 'City' ).fill( 'San Francisco' );
 		const state = address.getByLabel( 'State', { exact: true } );
+		// The State and COD steps appear only for some countries and gateways; the annotations say which ran.
 		if ( await state.isVisible() ) {
 			await state.selectOption( 'CA' );
+			test.info().annotations.push( { type: 'branch', description: 'state selected' } );
 		}
 		await address.getByLabel( /ZIP Code|Postcode|Postal code/ ).fill( '94103' );
 		const cod = shop.getByRole( 'radio', { name: /Cash on delivery/ } );
 		if ( await cod.isVisible() ) {
 			await cod.check();
+			test.info().annotations.push( { type: 'branch', description: 'cod checked' } );
 		}
-		await expect( field ).toHaveValue( ymd( 0 ) );
+		await expect( field ).toHaveValue( today );
 		await shop.getByRole( 'button', { name: 'Place Order' } ).click();
 		await expect( shop ).toHaveURL( /order-received/, { timeout: 30_000 } );
 		await expect( shop.getByText( shown.trim() ).first() ).toBeVisible();
