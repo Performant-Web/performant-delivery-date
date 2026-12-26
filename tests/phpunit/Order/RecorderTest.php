@@ -22,12 +22,21 @@ class RecorderTest extends WP_UnitTestCase {
 	/** Tuesday 2027-03-02, 10:00 store time. */
 	private const NOW = '2027-03-02 10:00:00';
 
+	/**
+	 * Calls to wp_mail() during the test class; a test that sends mail must fail.
+	 *
+	 * @var int
+	 */
+	private $mails = 0;
+
 	public function set_up() {
 		parent::set_up();
 		if ( ! class_exists( 'WooCommerce' ) || ! function_exists( 'wc_load_cart' ) ) {
 			$this->markTestSkipped( 'WooCommerce is not active.' );
 		}
 		wc_load_cart();
+		$this->mails = 0;
+		add_filter( 'pre_wp_mail', array( $this, 'count_mail' ) );
 		delete_option( 'perfdd_settings' );
 		delete_option( 'perfdd_status' );
 		update_option( 'timezone_string', 'UTC' );
@@ -48,12 +57,24 @@ class RecorderTest extends WP_UnitTestCase {
 		WC()->cart->add_to_cart( $p->get_id() );
 	}
 
+	/**
+	 * Short-circuits wp_mail() and counts the calls.
+	 *
+	 * @return bool
+	 */
+	public function count_mail() {
+		++$this->mails;
+		return true;
+	}
+
 	public function tear_down() {
 		remove_all_filters( 'perfdd_now' );
+		remove_all_filters( 'pre_wp_mail' );
 		remove_all_actions( 'perfdd_date_saved' );
 		update_option( 'timezone_string', '' );
 		delete_option( 'perfdd_status' );
 		delete_option( 'woocommerce_custom_orders_table_enabled' );
+		delete_option( 'woocommerce_custom_orders_table_data_sync_enabled' );
 		Rules::reset();
 		Validator::reset();
 		WC()->cart->empty_cart();
@@ -278,6 +299,146 @@ class RecorderTest extends WP_UnitTestCase {
 		$this->assertSame( '12.50', $loaded->get_total() );
 	}
 
+	public function test_pickup_no_date_note_says_pickup() {
+		WC()->session->set( 'chosen_shipping_methods', array( 'local_pickup:1' ) );
+		$this->settings(
+			array(
+				'pickup_lead' => '5',
+				'max_days'    => '1',
+			)
+		);
+		Validator::for_request( null, true, WC()->cart, array( 'local_pickup:1' ) );
+		$this->assertSame( 'no_date', Validator::last()['status'] );
+		$order = wc_create_order();
+		Recorder::note( $order );
+		$this->assertSame( array( 'No pickup date was available at checkout.' ), $this->notes( $order ) );
+		$this->assertSame( 'no_date', get_option( 'perfdd_status' )['missing'][0]['reason'] );
+	}
+
+	public function test_pickup_not_loaded_note_says_pickup() {
+		WC()->session->set( 'chosen_shipping_methods', array( 'local_pickup:1' ) );
+		Validator::for_request( null, false, WC()->cart, array( 'local_pickup:1' ) );
+		$this->assertSame( 'not_loaded', Validator::last()['status'] );
+		$order = wc_create_order();
+		Recorder::note( $order );
+		$this->assertSame( array( 'The pickup date field did not load.' ), $this->notes( $order ) );
+	}
+
+	// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce's checkout hooks, fired on purpose.
+	public function test_classic_hook_wiring_saves_and_notes() {
+		$this->assertSame( 10, has_action( 'woocommerce_checkout_create_order', array( Recorder::class, 'write_classic' ) ) );
+		$this->assertSame( 10, has_action( 'woocommerce_checkout_order_created', array( Recorder::class, 'note' ) ) );
+
+		$this->verdict( '2027-03-05' );
+		$order = wc_create_order();
+		do_action( 'woocommerce_checkout_create_order', $order, array() );
+		$order->save();
+		do_action( 'woocommerce_checkout_order_created', $order );
+		$loaded = wc_get_order( $order->get_id() );
+		$this->assertSame( '2027-03-05', $loaded->get_meta( '_perfdd_date' ) );
+		$this->assertSame( 'delivery', $loaded->get_meta( '_perfdd_choice' ) );
+		$this->assertSame( '1', $loaded->get_meta( '_perfdd_lead_days' ) );
+		$this->assertSame( array(), $this->notes( $loaded ) );
+	}
+
+	public function test_classic_hook_wiring_notes_no_date() {
+		$this->settings(
+			array(
+				'delivery_lead' => '5',
+				'max_days'      => '1',
+			)
+		);
+		$this->verdict( null, true );
+		$order = wc_create_order();
+		do_action( 'woocommerce_checkout_create_order', $order, array() );
+		$order->save();
+		do_action( 'woocommerce_checkout_order_created', $order );
+		$loaded = wc_get_order( $order->get_id() );
+		$this->assertSame( '', $loaded->get_meta( '_perfdd_date' ) );
+		$this->assertSame( array( 'No delivery date was available at checkout.' ), $this->notes( $loaded ) );
+	}
+
+	public function test_block_hook_wiring_saves_and_notes() {
+		$this->assertSame( 10, has_action( 'woocommerce_store_api_checkout_update_order_from_request', array( Recorder::class, 'write_block' ) ) );
+		$this->assertSame( 10, has_action( 'woocommerce_store_api_checkout_order_processed', array( Recorder::class, 'note' ) ) );
+
+		$this->verdict( '2027-03-05' );
+		$order   = wc_create_order();
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		do_action( 'woocommerce_store_api_checkout_update_order_from_request', $order, $request );
+		do_action( 'woocommerce_store_api_checkout_order_processed', $order );
+		$loaded = wc_get_order( $order->get_id() );
+		$this->assertSame( '2027-03-05', $loaded->get_meta( '_perfdd_date' ) );
+		$this->assertSame( 'delivery', $loaded->get_meta( '_perfdd_choice' ) );
+		$this->assertSame( '1', $loaded->get_meta( '_perfdd_lead_days' ) );
+	}
+
+	public function test_block_hook_wiring_notes_no_date() {
+		$this->settings(
+			array(
+				'delivery_lead' => '5',
+				'max_days'      => '1',
+			)
+		);
+		$this->verdict( null, true );
+		$order   = wc_create_order();
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		do_action( 'woocommerce_store_api_checkout_update_order_from_request', $order, $request );
+		do_action( 'woocommerce_store_api_checkout_order_processed', $order );
+		$loaded = wc_get_order( $order->get_id() );
+		$this->assertSame( '', $loaded->get_meta( '_perfdd_date' ) );
+		$this->assertSame( array( 'No delivery date was available at checkout.' ), $this->notes( $loaded ) );
+	}
+
+	public function verdicts(): array {
+		return array(
+			'not asked' => array( array( 'ask' => 'off' ), null, false ),
+			'ok'        => array( array(), '2027-03-05', true ),
+			'no date'   => array(
+				array(
+					'delivery_lead' => '5',
+					'max_days'      => '1',
+				),
+				null,
+				true,
+			),
+		);
+	}
+
+	/**
+	 * Status, total and product stock are unchanged, and no mail is sent, for every verdict on both checkouts.
+	 *
+	 * @dataProvider verdicts
+	 * @param array<string,string> $settings Settings for this verdict.
+	 * @param string|null          $posted   The posted date.
+	 * @param bool                 $present  Whether the field was in the request.
+	 */
+	public function test_order_status_total_and_stock_are_untouched( array $settings, ?string $posted, bool $present ) {
+		$this->settings( $settings );
+		$this->verdict( $posted, $present );
+		$product = new \WC_Product_Simple();
+		$product->set_name( 'Stocked' );
+		$product->set_regular_price( '5' );
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 10 );
+		$product->save();
+		$order = wc_create_order();
+		$order->add_product( $product, 1 );
+		$order->set_status( 'pending' );
+		$order->set_total( '12.50' );
+		$order->save();
+
+		Recorder::write_classic( $order );
+		Recorder::write_block( $order );
+		Recorder::note( $order );
+		$loaded = wc_get_order( $order->get_id() );
+		$this->assertSame( 'pending', $loaded->get_status() );
+		$this->assertSame( '12.50', $loaded->get_total() );
+		$this->assertSame( 10, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		$this->assertSame( 0, $this->mails );
+	}
+
+	// phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
 	public function test_src_has_no_direct_query_on_order_tables() {
 		$checked = 0;
 		$root    = dirname( __DIR__, 3 ) . '/src';
