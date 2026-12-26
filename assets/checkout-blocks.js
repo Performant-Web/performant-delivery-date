@@ -13,6 +13,7 @@
 
 	var config = window.perfddCheckoutBlocks || {};
 	var FIELD = 'perfdd/date';
+	var SLOT = 'perfdd/slot';
 	var data = window.wp && window.wp.data;
 	if ( ! data ) {
 		return;
@@ -42,17 +43,19 @@
 		return p;
 	}
 
-	function currentValue() {
+	function currentValue( field ) {
 		var fields = data.select( 'wc/store/checkout' ).getAdditionalFields() || {};
-		return typeof fields[ FIELD ] === 'string' ? fields[ FIELD ] : '';
+		field = field || FIELD;
+		return typeof fields[ field ] === 'string' ? fields[ field ] : '';
 	}
 
-	function setValue( value ) {
-		if ( currentValue() === value ) {
+	function setValue( value, field ) {
+		field = field || FIELD;
+		if ( currentValue( field ) === value ) {
 			return;
 		}
 		var update = {};
-		update[ FIELD ] = value;
+		update[ field ] = value;
 		data.dispatch( 'wc/store/checkout' ).setAdditionalFields( update );
 	}
 
@@ -74,7 +77,7 @@
 		} );
 	}
 
-	function setLabel( el, info ) {
+	function setLabel( el, info, base ) {
 		var label = document.querySelector( 'label[for="' + el.id + '"]' );
 		if ( ! label ) {
 			return;
@@ -84,7 +87,6 @@
 			label.dataset.perfddText = label.textContent;
 		}
 		var original = label.dataset.perfddText;
-		var base = config.fieldLabel || '';
 		var text = info.label;
 		if ( ! info.required && base && -1 !== original.indexOf( base ) ) {
 			text = original.replace( base, info.label );
@@ -97,6 +99,41 @@
 	function showSelect( el, show ) {
 		var box = el.closest( '.wc-blocks-components-select' ) || el;
 		box.hidden = ! show;
+	}
+
+	/** The time window field (SPEC F10): only the chosen date's windows; hidden when there is nothing to choose. */
+	function applySlot( info ) {
+		var el = document.getElementById( 'order-perfdd-slot' );
+		if ( ! el ) {
+			return;
+		}
+		var wrapper = wrapperOf( el );
+		var all = info && info.slot_windows ? info.slot_windows : [];
+		var set = info && info.slots && info.slot_sets ? info.slot_sets[ info.slots[ currentValue() ] ] : null;
+		var values = ( set || [] ).map( function ( i ) {
+			return all[ i ] ? all[ i ].value : '';
+		} );
+		if ( ! info || ! info.ask || ! info.slot_ask || 'off' === info.slot_ask || ! values.length ) {
+			wrapper.hidden = true;
+			setValue( '', SLOT );
+			return;
+		}
+		var optional = 'optional' === info.slot_ask;
+		wrapper.hidden = false;
+		keepOptions( el, values, true );
+		var empty = el.querySelector( 'option[value=""]' );
+		if ( empty && optional ) {
+			empty.textContent = config.noPreference || empty.textContent;
+		}
+		setLabel(
+			el,
+			{ label: 'pickup' === info.choice ? config.slotPickup : config.slotDelivery, required: ! optional },
+			config.slotFieldLabel || ''
+		);
+		var chosen = currentValue( SLOT );
+		var value = -1 !== values.indexOf( chosen ) ? chosen : '';
+		el.value = value;
+		setValue( value, SLOT );
 	}
 
 	function apply( info ) {
@@ -118,7 +155,7 @@
 		} );
 		var noDate = 'no_date' === info.status;
 		keepOptions( el, values, ! info.required || noDate );
-		setLabel( el, info );
+		setLabel( el, info, config.fieldLabel || '' );
 
 		if ( noDate ) {
 			lastChoice = null;
@@ -145,21 +182,27 @@
 		setValue( value );
 	}
 
+	function slotKey() {
+		var el = document.getElementById( 'order-perfdd-slot' );
+		return ( el ? el.options.length : 0 ) + '|' + currentValue( SLOT );
+	}
+
 	function update() {
 		var cart = data.select( 'wc/store/cart' ).getCartData();
 		var info = cart && cart.extensions ? cart.extensions.perfdd : null;
 		var el = select();
-		var key = JSON.stringify( info ) + '|' + ( el ? el.options.length : 0 ) + '|' + currentValue();
+		var key = JSON.stringify( info ) + '|' + ( el ? el.options.length : 0 ) + '|' + currentValue() + '|' + slotKey();
 		if ( busy || key === last || ! el ) {
 			return; // Our own change, nothing changed, or the field is not on the page yet.
 		}
 		busy = true;
 		try {
 			apply( info );
+			applySlot( info );
 		} finally {
 			busy = false;
 		}
-		last = JSON.stringify( info ) + '|' + el.options.length + '|' + currentValue();
+		last = JSON.stringify( info ) + '|' + el.options.length + '|' + currentValue() + '|' + slotKey();
 	}
 
 	data.subscribe( function () {
