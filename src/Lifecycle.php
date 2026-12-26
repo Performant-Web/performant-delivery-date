@@ -23,7 +23,14 @@ final class Lifecycle {
 	/**
 	 * The order meta keys removed on uninstall (SPEC §9). Private order notes stay: they are the store's history.
 	 */
-	private const ORDER_META = array( '_perfdd_date', '_perfdd_choice', '_perfdd_lead_days', '_perfdd_original_date' );
+	private const ORDER_META = array(
+		'_perfdd_date',
+		'_perfdd_choice',
+		'_perfdd_lead_days',
+		'_perfdd_original_date',
+		'_perfdd_slot',
+		'_perfdd_original_slot',
+	);
 
 	/**
 	 * The running WooCommerce version, or null when WooCommerce is not loaded.
