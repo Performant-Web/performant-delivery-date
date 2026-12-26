@@ -430,7 +430,7 @@ Edge cases to test (v0.2 adds: a window starting at the exact store time, a wind
 4. **A shared calendar.** Whether `Calendar` and `ClosedDates` here and in Made to Order are one component. Decided outside this spec; this plugin's v0.1 carries its own copy with the same contract.
 5. **Privacy text.** Whether the suggested privacy text needs more than "a delivery or pickup date is stored on each order". Decided with the project's legal check.
 6. **(v0.2) Slot field in the block checkout.** **Settled** (#86): WooCommerce's `hidden` conditions read only the cart, not another field, so they are not used. `assets/checkout-blocks.js` refills `#order-perfdd-slot` from `extensions.perfdd.slots[date]` when the date changes, keeps the chosen window if it is still offered, and hides the field's wrapper while no date is chosen or no window is offered. Without the script the field stays visible with every window and the server check refuses the wrong ones.
-7. **(v0.2) Window text.** Whether "09:00 to 12:00" reads better as "9 am – 12 pm" in the stores' languages; a filter `perfdd_slot_label( string $label, string $slot )` is the way out if so. Decided at build time.
+7. **(v0.2) Window text.** **Settled** (#88): the window is shown in the site's `time_format`, so a store set to `g:i a` sees "9:00 am to 12:00 pm"; a window ending at `24:00` is shown as midnight. The filter `perfdd_slot_label( string $label, string $slot )` lets a store change the text.
 
 ## 16. Sources
 

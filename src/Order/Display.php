@@ -57,10 +57,51 @@ final class Display {
 	}
 
 	/**
-	 * The order's date and choice, or null when it has no (valid) date.
+	 * The window as "09:00 to 12:00" in the site's time format, or '' when the stored text is not a window.
+	 *
+	 * The stored window is shown as it was saved, even if the window has since been removed from the settings.
+	 *
+	 * @param string $slot The saved window, HH:MM-HH:MM (end may be 24:00).
+	 */
+	public static function format_slot( string $slot ): string {
+		if ( 1 !== preg_match( '/^((?:[01]\d|2[0-3]):[0-5]\d)-((?:[01]\d|2[0-3]):[0-5]\d|24:00)$/', $slot, $m ) ) {
+			return '';
+		}
+		$text = sprintf(
+			/* translators: 1: window start, 2: window end, both times in the site's time format. */
+			__( '%1$s to %2$s', 'performant-delivery-date-for-woocommerce' ),
+			self::clock( $m[1] ),
+			self::clock( $m[2] )
+		);
+		return (string) apply_filters( 'perfdd_slot_label', $text, $slot );
+	}
+
+	/**
+	 * A clock time as the site's time format shows it. 24:00 is midnight, the end of the day.
+	 *
+	 * @param string $hm HH:MM, or 24:00.
+	 */
+	private static function clock( string $hm ): string {
+		$at = new DateTimeImmutable( '1970-01-01 ' . ( '24:00' === $hm ? '00:00' : $hm ), new DateTimeZone( 'UTC' ) );
+		return (string) wp_date( (string) get_option( 'time_format' ), $at->getTimestamp(), new DateTimeZone( 'UTC' ) );
+	}
+
+	/**
+	 * The date text with the window after it, when there is a readable window.
+	 *
+	 * @param string $date_text The date as shown.
+	 * @param string $slot      The saved window, or ''.
+	 */
+	private static function with_window( string $date_text, string $slot ): string {
+		$window = self::format_slot( $slot );
+		return '' === $window ? $date_text : $date_text . ', ' . $window;
+	}
+
+	/**
+	 * The order's date, choice and window, or null when it has no (valid) date.
 	 *
 	 * @param mixed $order The order.
-	 * @return array{date:string,choice:string}|null
+	 * @return array{date:string,choice:string,slot:string}|null
 	 */
 	private static function read( $order ): ?array {
 		if ( ! $order instanceof WC_Order ) {
@@ -71,9 +112,11 @@ final class Display {
 			return null;
 		}
 		$choice = 'pickup' === $order->get_meta( '_perfdd_choice' ) ? 'pickup' : 'delivery';
+		$slot   = $order->get_meta( '_perfdd_slot' );
 		return array(
 			'date'   => $date,
 			'choice' => $choice,
+			'slot'   => is_string( $slot ) ? $slot : '',
 		);
 	}
 
@@ -108,7 +151,7 @@ final class Display {
 		if ( null === $saved ) {
 			return;
 		}
-		echo '<p class="perfdd-date"><strong>' . esc_html( self::label( $saved['choice'] ) ) . '</strong> ' . esc_html( self::format( $saved['date'] ) ) . '</p>';
+		echo '<p class="perfdd-date"><strong>' . esc_html( self::label( $saved['choice'] ) ) . '</strong> ' . esc_html( self::shown( $saved ) ) . '</p>';
 	}
 
 	/**
@@ -125,9 +168,18 @@ final class Display {
 		}
 		$rows[ self::COLUMN ] = array(
 			'label' => self::label( $saved['choice'] ),
-			'value' => esc_html( self::format( $saved['date'] ) ),
+			'value' => esc_html( self::shown( $saved ) ),
 		);
 		return $rows;
+	}
+
+	/**
+	 * The date with its window, as the screen, the totals and the emails show it.
+	 *
+	 * @param array{date:string,choice:string,slot:string} $saved The order's date, choice and window.
+	 */
+	private static function shown( array $saved ): string {
+		return self::with_window( self::format( $saved['date'] ), $saved['slot'] );
 	}
 
 	/**
@@ -189,7 +241,8 @@ final class Display {
 			return '';
 		}
 		$noon = self::parse( $saved['date'] );
-		$html = esc_html( (string) wp_date( Settings::date_format(), $noon ? $noon->getTimestamp() : 0, new DateTimeZone( 'UTC' ) ) );
+		$day  = (string) wp_date( Settings::date_format(), $noon ? $noon->getTimestamp() : 0, new DateTimeZone( 'UTC' ) );
+		$html = esc_html( self::with_window( $day, $saved['slot'] ) );
 		if ( 'pickup' === $saved['choice'] ) {
 			$html .= '<br>' . esc_html__( 'Pickup', 'performant-delivery-date-for-woocommerce' );
 		}

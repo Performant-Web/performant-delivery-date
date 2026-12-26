@@ -98,6 +98,7 @@ This plugin makes no outside requests, has no tracking and sets no cookies. It s
 * Block checkout: a small script (checkout page only) shows only the cart's dates, the delivery or pickup label, the help text and the first date preselected, and follows shipping method and cart changes.
 * The chosen date is shown on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails (the customer's and the admin's).
 * The chosen time window is saved on the order with the date. A time field that did not load is noted on the order and counted with the missing dates.
+* The chosen time window is shown with the date on the order screen, in the orders list, on the customer's order page and in the emails, in the site's time format (filter: perfdd_slot_label).
 * A shop manager can change the date on the order screen (any date, open or closed). Each change adds a private order note and keeps the shopper's original date. "Copy to customer note" fills WooCommerce's note box for the owner to send; the plugin sends no email.
 * "Fall back to the order notes" (off by default): when the classic checkout could not print the date field, shoppers are asked to type the date in the order notes, and the note starts with "Delivery date wanted:".
 * Orders that are Processing or On hold and whose date is now closed or past are flagged "Date no longer open" in the orders list, and the first 20 are listed on the plugin's screen. Nothing changes the date.

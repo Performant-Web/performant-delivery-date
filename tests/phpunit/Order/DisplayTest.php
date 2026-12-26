@@ -28,6 +28,7 @@ class DisplayTest extends WP_UnitTestCase {
 	public function tear_down() {
 		delete_option( 'woocommerce_custom_orders_table_enabled' );
 		delete_option( 'date_format' );
+		delete_option( 'time_format' );
 		parent::tear_down();
 	}
 
@@ -199,5 +200,87 @@ class DisplayTest extends WP_UnitTestCase {
 			$this->assertSame( $none->get_id(), end( $ids ), $dir );
 			$this->assertSame( 'ASC' === $dir ? $early->get_id() : $late->get_id(), $ids[0], $dir );
 		}
+	}
+
+	/**
+	 * An order with a date and a saved window, as Recorder leaves it.
+	 *
+	 * @param string $hpos Whether HPOS is on.
+	 * @param string $slot The _perfdd_slot value.
+	 */
+	private function windowed( string $hpos, string $slot ): WC_Order {
+		$order = $this->order( $hpos, '2027-03-05' );
+		$order->update_meta_data( '_perfdd_slot', $slot );
+		$order->save();
+		return wc_get_order( $order->get_id() );
+	}
+
+	/**
+	 * The window goes with the date on the screen, the list, the totals and the emails (SPEC F10).
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_the_window_shows_with_the_date( string $hpos ) {
+		update_option( 'time_format', 'H:i' );
+		$order = $this->windowed( $hpos, '09:00-12:00' );
+
+		$screen = $this->printed( static fn() => Display::render_admin( $order ) );
+		$this->assertStringContainsString( 'Friday, 5 March 2027, 09:00 to 12:00', $screen );
+
+		$cell = $this->printed( static fn() => Display::render_hpos_cell( 'perfdd_date', $order ) );
+		$this->assertSame( '5 March 2027, 09:00 to 12:00', $cell );
+
+		$this->assertSame(
+			'Friday, 5 March 2027, 09:00 to 12:00',
+			$order->get_order_item_totals()['perfdd_date']['value']
+		);
+	}
+
+	public function test_the_window_follows_the_site_time_format() {
+		update_option( 'time_format', 'g:i a' );
+		$order = $this->windowed( 'no', '09:00-12:00' );
+		$this->assertSame(
+			'Friday, 5 March 2027, 9:00 am to 12:00 pm',
+			$order->get_order_item_totals()['perfdd_date']['value']
+		);
+		$this->assertSame( '9:00 am to 12:00 pm', Display::format_slot( '09:00-12:00' ) );
+	}
+
+	public function test_a_window_ending_at_midnight_is_shown_as_midnight() {
+		update_option( 'time_format', 'H:i' );
+		$this->assertSame( '20:00 to 00:00', Display::format_slot( '20:00-24:00' ) );
+	}
+
+	public function test_the_label_filter_changes_the_window_text() {
+		update_option( 'time_format', 'H:i' );
+		$filter = static fn( $label, $slot ) => '09:00-12:00' === $slot ? 'Morning' : $label;
+		add_filter( 'perfdd_slot_label', $filter, 10, 2 );
+		$this->assertSame( 'Morning', Display::format_slot( '09:00-12:00' ) );
+		$this->assertSame( '20:00 to 00:00', Display::format_slot( '20:00-24:00' ) );
+		remove_filter( 'perfdd_slot_label', $filter, 10 );
+	}
+
+	public function test_a_stored_value_that_is_not_a_window_is_not_shown() {
+		update_option( 'time_format', 'H:i' );
+		foreach ( array( '', '9-12', '25:00-26:00', '09:00', '09:00 to 12:00', '<b>x</b>' ) as $bad ) {
+			$this->assertSame( '', Display::format_slot( $bad ), $bad );
+			$order = $this->windowed( 'no', $bad );
+			$this->assertSame(
+				'Friday, 5 March 2027',
+				$order->get_order_item_totals()['perfdd_date']['value'],
+				$bad
+			);
+		}
+	}
+
+	public function test_a_window_removed_from_the_settings_still_shows() {
+		update_option( 'time_format', 'H:i' );
+		update_option( 'perfdd_settings', array( 'delivery_slots' => '' ) );
+		$order = $this->windowed( 'no', '13:00-14:00' );
+		$this->assertSame(
+			'Friday, 5 March 2027, 13:00 to 14:00',
+			$order->get_order_item_totals()['perfdd_date']['value']
+		);
 	}
 }
