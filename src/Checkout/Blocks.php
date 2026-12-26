@@ -290,7 +290,7 @@ final class Blocks {
 			return;
 		}
 		try {
-			$verdict = Validator::for_request( $value, $present, WC()->cart, self::chosen_methods() );
+			$verdict = Validator::for_request( $value, $present, WC()->cart, self::chosen_methods(), null, false );
 		} catch ( Throwable $e ) {
 			return; // The order goes through (SPEC F5 step 4).
 		}
