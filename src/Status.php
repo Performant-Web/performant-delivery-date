@@ -66,6 +66,19 @@ final class Status {
 	 * @return array{count:int,entries:list<array{order:int,reason:string,at:string}>}
 	 */
 	public static function missing(): array {
+		$kept = self::missing_entries();
+		return array(
+			'count'   => count( $kept ),
+			'entries' => array_slice( $kept, 0, self::LIMIT ),
+		);
+	}
+
+	/**
+	 * Every recorded entry of the last 30 days (the option holds at most 100), newest first.
+	 *
+	 * @return list<array{order:int,reason:string,at:string}>
+	 */
+	public static function missing_entries(): array {
 		$state  = get_option( 'perfdd_status', array() );
 		$list   = is_array( $state ) && is_array( $state['missing'] ?? null ) ? $state['missing'] : array();
 		$oldest = Rules::now()->modify( '-' . self::DAYS . ' days' )->format( 'Y-m-d' );
@@ -85,10 +98,7 @@ final class Status {
 				return array( $b['at'], $b['order'] ) <=> array( $a['at'], $a['order'] );
 			}
 		);
-		return array(
-			'count'   => count( $kept ),
-			'entries' => array_slice( $kept, 0, self::LIMIT ),
-		);
+		return $kept;
 	}
 
 	/**
