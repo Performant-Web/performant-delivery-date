@@ -248,9 +248,16 @@ class ValidatorTest extends WP_UnitTestCase {
 		Validator::for_request( '2027-03-03', true, $cart, array( 'flat_rate:1' ), '09:00-12:00', true );
 		global $wpdb;
 		$before = $wpdb->num_queries;
-		$start  = microtime( true );
 		Validator::for_request( '2027-03-03', true, $cart, array( 'flat_rate:1' ), '09:00-12:00', true );
 		$this->assertSame( 0, $wpdb->num_queries - $before );
-		$this->assertLessThan( 0.002, microtime( true ) - $start );
+
+		// SPEC §10 budgets a request, not one call: average 100 calls so one slow tick on a shared runner cannot fail the test.
+		$calls = 100;
+		$start = microtime( true );
+		for ( $i = 0; $i < $calls; $i++ ) {
+			Validator::for_request( '2027-03-03', true, $cart, array( 'flat_rate:1' ), '09:00-12:00', true );
+		}
+		$average = ( microtime( true ) - $start ) / $calls;
+		$this->assertLessThan( 0.002, $average );
 	}
 }
