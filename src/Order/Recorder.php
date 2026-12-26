@@ -65,7 +65,13 @@ final class Recorder {
 			return;
 		}
 		$verdict = self::verdict();
-		$status  = $verdict['status'] ?? '';
+		if ( 'ok' === ( $verdict['status'] ?? '' ) && 'not_loaded' === $verdict['slot_status'] ) {
+			// The date is kept; only the time window is missing, so it gets its own note and counter reason (SPEC F10 Status).
+			$order->add_order_note( __( 'The time field did not load.', 'performant-delivery-date-for-woocommerce' ) );
+			self::count( $order, 'slot_not_loaded' );
+			return;
+		}
+		$status = $verdict['status'] ?? '';
 		if ( 'no_date' !== $status && 'not_loaded' !== $status ) {
 			return;
 		}
@@ -98,6 +104,10 @@ final class Recorder {
 		$order->update_meta_data( '_perfdd_date', $verdict['date'] );
 		$order->update_meta_data( '_perfdd_choice', $verdict['choice'] );
 		$order->update_meta_data( '_perfdd_lead_days', (string) $verdict['lead'] );
+		$slot = self::saved_slot( $verdict );
+		if ( null !== $slot ) {
+			$order->update_meta_data( '_perfdd_slot', $slot );
+		}
 		if ( $save ) {
 			$order->save();
 		}
@@ -109,6 +119,28 @@ final class Recorder {
 		 * @param string   $choice delivery or pickup.
 		 */
 		do_action( 'perfdd_date_saved', $order, $verdict['date'], $verdict['choice'] );
+		if ( null !== $slot ) {
+			/**
+			 * Fires after the date and the chosen time window are set on the order.
+			 *
+			 * @param WC_Order $order The order.
+			 * @param string   $slot  The window, HH:MM-HH:MM.
+			 */
+			do_action( 'perfdd_slot_saved', $order, $slot );
+		}
+	}
+
+	/**
+	 * The chosen time window, when the check passed and the shopper chose one; nothing is written otherwise.
+	 *
+	 * @param array<string,mixed> $verdict The verdict.
+	 * @return string|null
+	 */
+	private static function saved_slot( array $verdict ): ?string {
+		if ( 'ok' !== ( $verdict['slot_status'] ?? '' ) || empty( $verdict['slot'] ) ) {
+			return null;
+		}
+		return (string) $verdict['slot'];
 	}
 
 	/**
@@ -132,7 +164,7 @@ final class Recorder {
 	/**
 	 * The request's verdict; when the field's check never ran, ask Validator as if the field was missing.
 	 *
-	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string}|array{}
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}|array{}
 	 */
 	private static function verdict(): array {
 		$last = Validator::last();

@@ -71,6 +71,7 @@ class RecorderTest extends WP_UnitTestCase {
 		remove_all_filters( 'perfdd_now' );
 		remove_all_filters( 'pre_wp_mail' );
 		remove_all_actions( 'perfdd_date_saved' );
+		remove_all_actions( 'perfdd_slot_saved' );
 		update_option( 'timezone_string', '' );
 		delete_option( 'perfdd_status' );
 		delete_option( 'woocommerce_custom_orders_table_enabled' );
@@ -201,6 +202,106 @@ class RecorderTest extends WP_UnitTestCase {
 		Recorder::note( $order );
 		$this->assertSame( array( 'The delivery date field did not load.' ), $this->notes( $order ) );
 		$this->assertSame( 'not_loaded', get_option( 'perfdd_status' )['missing'][0]['reason'] );
+	}
+
+	/**
+	 * Delivery windows 09:00-12:00 and 13:00-17:00 on every open day.
+	 *
+	 * @param string $ask The ask_slot setting.
+	 */
+	private function slot_settings( string $ask = 'optional' ) {
+		$this->settings(
+			array(
+				'ask_slot'       => $ask,
+				'delivery_slots' => "09:00-12:00\n13:00-17:00",
+			)
+		);
+	}
+
+	/**
+	 * The chosen window is saved on the order, and perfdd_slot_saved fires once after perfdd_date_saved (SPEC F10).
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_chosen_window_is_saved_after_the_date( string $hpos ) {
+		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
+		update_option( 'woocommerce_custom_orders_table_enabled', $hpos );
+		$this->slot_settings();
+		Validator::for_request( '2027-03-03', true, WC()->cart, array( 'flat_rate:1' ), '09:00-12:00', true );
+		$log = array();
+		add_action(
+			'perfdd_date_saved',
+			static function () use ( &$log ) {
+				$log[] = 'date';
+			}
+		);
+		add_action(
+			'perfdd_slot_saved',
+			static function ( $order, $slot ) use ( &$log ) {
+				$log[] = array( $order instanceof \WC_Order, $slot );
+			},
+			10,
+			2
+		);
+		$order = wc_create_order();
+		Recorder::write_classic( $order );
+		$order->save();
+		$this->assertSame( '09:00-12:00', wc_get_order( $order->get_id() )->get_meta( '_perfdd_slot' ) );
+		$this->assertSame( array( 'date', array( true, '09:00-12:00' ) ), $log );
+	}
+
+	/**
+	 * A window the shopper's posted value does not match is refused before the order; Recorder writes no window for it.
+	 */
+	public function test_refused_window_writes_no_slot_and_fires_nothing() {
+		$this->slot_settings();
+		Validator::for_request( '2027-03-03', true, WC()->cart, array( 'flat_rate:1' ), '08:00-09:00', true );
+		$this->assertSame( 'refused', Validator::last()['slot_status'] );
+		$fired = 0;
+		add_action(
+			'perfdd_slot_saved',
+			static function () use ( &$fired ) {
+				++$fired;
+			}
+		);
+		$order = wc_create_order();
+		Recorder::write_classic( $order );
+		$order->save();
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( '_perfdd_slot' ) );
+		$this->assertSame( 0, $fired );
+	}
+
+	/**
+	 * The date is still saved when the time field did not load; the order gets a note and a counter entry (SPEC F10 Status).
+	 */
+	public function test_window_that_did_not_load_keeps_the_date_and_is_noted() {
+		$this->slot_settings();
+		Validator::for_request( '2027-03-03', true, WC()->cart, array( 'flat_rate:1' ), null, false );
+		$this->assertSame( 'not_loaded', Validator::last()['slot_status'] );
+		$order = wc_create_order();
+		Recorder::write_classic( $order );
+		$order->save();
+		Recorder::note( $order );
+		$loaded = wc_get_order( $order->get_id() );
+		$this->assertSame( '2027-03-03', $loaded->get_meta( '_perfdd_date' ) );
+		$this->assertSame( '', $loaded->get_meta( '_perfdd_slot' ) );
+		$this->assertSame( array( 'The time field did not load.' ), $this->notes( $order ) );
+		$this->assertSame( 'slot_not_loaded', get_option( 'perfdd_status' )['missing'][0]['reason'] );
+	}
+
+	/**
+	 * With slots off nothing about a window is written or noted.
+	 */
+	public function test_slots_off_writes_no_slot_and_no_note() {
+		$this->slot_settings( 'off' );
+		Validator::for_request( '2027-03-03', true, WC()->cart, array( 'flat_rate:1' ), null, false );
+		$order = wc_create_order();
+		Recorder::write_classic( $order );
+		Recorder::note( $order );
+		$order->save();
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( '_perfdd_slot' ) );
+		$this->assertSame( array(), $this->notes( $order ) );
 	}
 
 	/**
