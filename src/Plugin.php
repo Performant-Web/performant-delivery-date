@@ -44,6 +44,7 @@ final class Plugin {
 			Admin\Screen::register();
 			Order\Editor::register();
 			add_filter( 'debug_information', array( Diagnostics::class, 'site_health' ) );
+			add_action( 'admin_enqueue_scripts', array( Diagnostics::class, 'enqueue' ) );
 		}
 		if ( ! is_admin() || wp_doing_ajax() ) {
 			Checkout\Classic::register();

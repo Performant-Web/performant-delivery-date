@@ -12,6 +12,7 @@ use DateTimeZone;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Performant\DeliveryDate\Calendar;
 use Performant\DeliveryDate\ClosedDates;
+use Performant\DeliveryDate\Diagnostics;
 use Performant\DeliveryDate\Flagger;
 use Performant\DeliveryDate\Plugin;
 use Performant\DeliveryDate\Rules;
@@ -19,7 +20,7 @@ use Performant\DeliveryDate\Settings;
 use Performant\DeliveryDate\Status;
 
 /**
- * One page, one form. No script or style of ours: it works without JavaScript.
+ * One page, one form. It works without JavaScript; the only script is the copy button's (Diagnostics).
  */
 final class Screen {
 
@@ -27,6 +28,13 @@ final class Screen {
 	public const ACTION = 'perfdd_save_settings';
 
 	private const EXTRA_ROWS = 5;
+
+	/**
+	 * The page's hook suffix, once the menu is added; the diagnostics script loads only there.
+	 *
+	 * @var string
+	 */
+	public static string $hook = '';
 
 	/**
 	 * Messages for the current render: settings errors, closed-date errors and posted rows.
@@ -51,7 +59,7 @@ final class Screen {
 	 * The one submenu.
 	 */
 	public static function add_menu(): void {
-		add_submenu_page(
+		self::$hook = (string) add_submenu_page(
 			'woocommerce',
 			__( 'Delivery Date', 'performant-delivery-date-for-woocommerce' ),
 			__( 'Delivery Date', 'performant-delivery-date-for-woocommerce' ),
@@ -143,6 +151,7 @@ final class Screen {
 			<?php self::render_missing(); ?>
 			<?php self::render_flagged(); ?>
 			<?php self::render_check(); ?>
+			<?php Diagnostics::render_section(); ?>
 		</div>
 		<?php
 	}

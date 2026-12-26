@@ -8,6 +8,7 @@
 namespace Performant\DeliveryDate;
 
 use Automattic\WooCommerce\Utilities\OrderUtil;
+use Performant\DeliveryDate\Admin\Screen;
 
 /**
  * Versions, settings and status; never anything about a shopper or an order.
@@ -48,6 +49,48 @@ final class Diagnostics {
 			$lines[] = $field['label'] . ': ' . $field['value'];
 		}
 		return implode( "\n", $lines ) . "\n";
+	}
+
+	/**
+	 * The "Copy diagnostics" section of our screen (CORE C8). Works without JavaScript: the button stays hidden.
+	 */
+	public static function render_section(): void {
+		if ( ! current_user_can( Plugin::capability() ) ) {
+			return;
+		}
+		?>
+		<h2 id="perfdd-diagnostics-title"><?php esc_html_e( 'Copy diagnostics', 'performant-delivery-date-for-woocommerce' ); ?></h2>
+		<p><?php esc_html_e( 'Paste this into your support forum post. It holds versions and settings, nothing about your customers.', 'performant-delivery-date-for-woocommerce' ); ?></p>
+		<p>
+			<label for="perfdd-diagnostics" class="screen-reader-text"><?php esc_html_e( 'Diagnostics', 'performant-delivery-date-for-woocommerce' ); ?></label>
+			<textarea id="perfdd-diagnostics" class="large-text code" rows="12" readonly><?php echo esc_textarea( self::text() ); ?></textarea>
+		</p>
+		<p>
+			<button type="button" class="button" id="perfdd-copy-diagnostics" hidden><?php esc_html_e( 'Copy diagnostics', 'performant-delivery-date-for-woocommerce' ); ?></button>
+			<span id="perfdd-copy-result" aria-live="polite"></span>
+		</p>
+		<?php
+	}
+
+	/**
+	 * The copy script, on our own screen only.
+	 *
+	 * @param mixed $hook_suffix The admin page's hook suffix.
+	 */
+	public static function enqueue( $hook_suffix ): void {
+		if ( '' === Screen::$hook || Screen::$hook !== $hook_suffix ) {
+			return;
+		}
+		$handle = 'perfdd-admin-diagnostics';
+		wp_enqueue_script( $handle, plugins_url( 'assets/admin-diagnostics.js', PERFDD_FILE ), array(), PERFDD_VERSION, true );
+		wp_localize_script(
+			$handle,
+			'perfddDiagnostics',
+			array(
+				'copied' => __( 'Copied.', 'performant-delivery-date-for-woocommerce' ),
+				'manual' => __( 'Select the text and copy it.', 'performant-delivery-date-for-woocommerce' ),
+			)
+		);
 	}
 
 	/**
