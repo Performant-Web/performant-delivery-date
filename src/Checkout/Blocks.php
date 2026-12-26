@@ -10,9 +10,12 @@ namespace Performant\DeliveryDate\Checkout;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\CartSchema;
+use DateTimeImmutable;
+use DateTimeZone;
 use Performant\DeliveryDate\Calendar;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
+use Performant\DeliveryDate\Slots;
 use Throwable;
 use WP_Error;
 use WP_REST_Request;
@@ -24,6 +27,15 @@ use WP_REST_Request;
 final class Blocks {
 
 	public const FIELD = 'perfdd/date';
+
+	public const SLOT_FIELD = 'perfdd/slot';
+
+	/**
+	 * Whether WooCommerce holds the time window field on this request.
+	 *
+	 * @var bool
+	 */
+	private static $slot_registered = false;
 
 	/**
 	 * Whether this request has registered the field and the Store API data.
@@ -107,6 +119,7 @@ final class Blocks {
 			return;
 		}
 		self::register_field();
+		self::register_slot_field();
 		self::register_store_data();
 	}
 
@@ -114,8 +127,9 @@ final class Blocks {
 	 * Forget the per-request state (tests).
 	 */
 	public static function reset(): void {
-		self::$done   = false;
-		self::$method = '';
+		self::$done            = false;
+		self::$method          = '';
+		self::$slot_registered = false;
 	}
 
 	/**
@@ -125,29 +139,78 @@ final class Blocks {
 		$error = null;
 		try {
 			$options = self::options();
-			$result  = woocommerce_register_additional_checkout_field( self::field( $options ) );
+			$result  = woocommerce_register_additional_checkout_field( self::field( self::FIELD, Settings::label( 'delivery' ), $options ) );
 			if ( is_wp_error( $result ) ) {
 				$error = $result->get_error_message();
-			} elseif ( ! self::registered( $options ) ) {
+			} elseif ( ! self::registered( self::FIELD, $options ) ) {
 				// WooCommerce refuses a field with _doing_it_wrong and returns nothing.
 				$error = __( 'WooCommerce did not register the block checkout date field.', 'performant-delivery-date-for-woocommerce' );
 			}
 		} catch ( Throwable $e ) {
 			$error = $e->getMessage();
 		}
-		self::record_status( $error );
+		self::record_status( 'block_field', $error );
+	}
+
+	/**
+	 * Register perfdd/slot when time windows are asked for and at least one exists (SPEC F10), and record the outcome.
+	 */
+	public static function register_slot_field(): void {
+		$error   = null;
+		$options = array();
+		try {
+			$options = self::slot_options();
+			if ( 'off' === Settings::get( 'ask_slot' ) || ! $options ) {
+				self::record_status( 'slot_field', null );
+				return;
+			}
+			$result = woocommerce_register_additional_checkout_field( self::field( self::SLOT_FIELD, __( 'Time', 'performant-delivery-date-for-woocommerce' ), $options ) );
+			if ( is_wp_error( $result ) ) {
+				$error = $result->get_error_message();
+			} elseif ( ! self::registered( self::SLOT_FIELD, $options ) ) {
+				$error = __( 'WooCommerce did not register the block checkout time field.', 'performant-delivery-date-for-woocommerce' );
+			}
+		} catch ( Throwable $e ) {
+			$error = $e->getMessage();
+		}
+		self::$slot_registered = null === $error;
+		self::record_status( 'slot_field', $error );
+	}
+
+	/**
+	 * Every window of both choices, once each, in the order they were saved.
+	 *
+	 * @return list<array{value:string,label:string}>
+	 */
+	public static function slot_options(): array {
+		$options = array();
+		foreach ( array( 'delivery', 'pickup' ) as $choice ) {
+			$stored = Settings::get( $choice . '_slots' );
+			foreach ( is_array( $stored ) ? $stored : array() as $slot ) {
+				if ( is_array( $slot ) && Slots::readable( array( $slot ) ) ) {
+					$text             = Slots::text( $slot );
+					$options[ $text ] = array(
+						'value' => $text,
+						'label' => $text,
+					);
+				}
+			}
+		}
+		return array_values( $options );
 	}
 
 	/**
 	 * The field definition.
 	 *
+	 * @param string                                 $id      The field id.
+	 * @param string                                 $label   The label.
 	 * @param list<array{value:string,label:string}> $options The select's options.
 	 * @return array<string,mixed>
 	 */
-	private static function field( array $options ): array {
+	private static function field( string $id, string $label, array $options ): array {
 		$field = array(
-			'id'       => self::FIELD,
-			'label'    => Settings::label( 'delivery' ),
+			'id'       => $id,
+			'label'    => $label,
 			'location' => 'order',
 			'type'     => 'select',
 			// Never required in WooCommerce's eyes, so a cart with no open date can always order (SPEC §6 rule 1).
@@ -200,10 +263,11 @@ final class Blocks {
 	/**
 	 * Whether WooCommerce holds our field with our options.
 	 *
+	 * @param string                                 $id      The field id.
 	 * @param list<array{value:string,label:string}> $options The options we passed.
 	 */
-	private static function registered( array $options ): bool {
-		$field = Package::container()->get( CheckoutFields::class )->get_additional_fields()[ self::FIELD ] ?? null;
+	private static function registered( string $id, array $options ): bool {
+		$field = Package::container()->get( CheckoutFields::class )->get_additional_fields()[ $id ] ?? null;
 		return is_array( $field ) && 'select' === ( $field['type'] ?? '' )
 			&& array_column( (array) ( $field['options'] ?? array() ), 'value' ) === array_column( $options, 'value' );
 	}
@@ -211,16 +275,17 @@ final class Blocks {
 	/**
 	 * Keep the registration error for the status header, writing only on a change.
 	 *
+	 * @param string      $key   The perfdd_status key.
 	 * @param string|null $error The error message, or null after a success.
 	 */
-	private static function record_status( ?string $error ): void {
+	private static function record_status( string $key, ?string $error ): void {
 		$status = get_option( 'perfdd_status', array() );
 		$status = is_array( $status ) ? $status : array();
-		$before = $status['block_field'] ?? null;
+		$before = $status[ $key ] ?? null;
 		if ( null === $error ) {
-			unset( $status['block_field'] );
+			unset( $status[ $key ] );
 		} else {
-			$status['block_field'] = $error;
+			$status[ $key ] = $error;
 		}
 		if ( $before !== $error ) {
 			update_option( 'perfdd_status', $status, false );
@@ -272,10 +337,16 @@ final class Blocks {
 		}
 		$fields = (array) $fields;
 		$value  = $fields[ self::FIELD ] ?? null;
+		$slot   = self::$slot_registered ? ( $fields[ self::SLOT_FIELD ] ?? null ) : null;
+		$known  = self::$slot_registered && array_key_exists( self::SLOT_FIELD, $fields );
 		if ( is_string( $value ) && '' !== trim( $value ) ) {
-			return; // validate_field() has checked it.
+			// validate_field() has checked the date; the window needs the date too, so it is checked here.
+			if ( self::$slot_registered ) {
+				self::check( $errors, $value, true, $slot, $known, true );
+			}
+			return;
 		}
-		self::check( $errors, null, array_key_exists( self::FIELD, $fields ) );
+		self::check( $errors, null, array_key_exists( self::FIELD, $fields ), $slot, $known );
 	}
 
 	/**
@@ -284,17 +355,25 @@ final class Blocks {
 	 * @param mixed $errors  A WP_Error.
 	 * @param mixed $value   The posted value.
 	 * @param bool  $present Whether the field was posted.
+	 * @param mixed $slot    The posted time window.
+	 * @param bool  $slot_known Whether the time window was posted.
+	 * @param bool  $slot_only Add only the time window's message (the date's was added already).
 	 */
-	private static function check( $errors, $value, bool $present ): void {
+	private static function check( $errors, $value, bool $present, $slot = null, bool $slot_known = false, bool $slot_only = false ): void {
 		if ( ! $errors instanceof WP_Error || ! function_exists( 'WC' ) || ! WC()->cart ) {
 			return;
 		}
 		try {
-			$verdict = Validator::for_request( $value, $present, WC()->cart, self::chosen_methods(), null, false );
+			$verdict = Validator::for_request( $value, $present, WC()->cart, self::chosen_methods(), $slot, $slot_known );
 		} catch ( Throwable $e ) {
 			return; // The order goes through (SPEC F5 step 4).
 		}
-		if ( null !== $verdict['message'] ) {
+		if ( null === $verdict['message'] ) {
+			return;
+		}
+		if ( in_array( $verdict['slot_status'], array( 'refused', 'missing' ), true ) ) {
+			$errors->add( 'perfdd_slot', $verdict['message'] );
+		} elseif ( ! $slot_only ) {
 			$errors->add( 'perfdd_date', $verdict['message'] );
 		}
 	}
@@ -339,10 +418,59 @@ final class Blocks {
 					'label' => Classic::display( (string) $ymd ),
 				);
 			}
+			$data = array_merge( $data, self::slot_data( $cart, $dates ) );
 		} catch ( Throwable $e ) {
 			$data['ask'] = false;
 		}
 		return $data;
+	}
+
+	/**
+	 * The time window keys of extensions.perfdd (SPEC F10). Off, or with no window saved, it is only slot_ask.
+	 *
+	 * The windows are listed once (slot_windows); each offered date names a set (slots: date => set number)
+	 * and each set lists indexes into slot_windows (slot_sets), so 60 dates cost bytes, not kilobytes (SPEC §10).
+	 *
+	 * @param array<string,mixed> $cart  What Rules::for_cart() returned.
+	 * @param string[]            $dates The offered dates.
+	 * @return array<string,mixed>
+	 */
+	private static function slot_data( array $cart, array $dates ): array {
+		$ask = (string) Settings::get( 'ask_slot' );
+		$all = self::slot_options();
+		if ( 'off' === $ask || ! $all ) {
+			return array( 'slot_ask' => 'off' );
+		}
+		$index  = array_flip( array_column( $all, 'value' ) );
+		$stored = Settings::get( $cart['choice'] . '_slots' );
+		$stored = is_array( $stored ) ? $stored : array();
+		$now    = Rules::now();
+		$sets   = array();
+		$by_day = array();
+		foreach ( $dates as $ymd ) {
+			$weekday = (int) ( new DateTimeImmutable( $ymd . ' 12:00:00', new DateTimeZone( 'UTC' ) ) )->format( 'N' );
+			$found   = Slots::offered( $stored, $ymd, $weekday, $now->format( 'Y-m-d' ), $now->format( 'H:i' ) )['offered'];
+			$set     = array();
+			foreach ( $found as $text ) {
+				if ( isset( $index[ $text ] ) ) {
+					$set[] = $index[ $text ];
+				}
+			}
+			$key = implode( ',', $set );
+			if ( ! isset( $sets[ $key ] ) ) {
+				$sets[ $key ] = array(
+					'id'      => count( $sets ),
+					'windows' => $set,
+				);
+			}
+			$by_day[ $ymd ] = $sets[ $key ]['id'];
+		}
+		return array(
+			'slot_ask'     => $ask,
+			'slot_windows' => $all,
+			'slot_sets'    => array_column( $sets, 'windows' ),
+			'slots'        => $by_day,
+		);
 	}
 
 	/**
@@ -351,7 +479,7 @@ final class Blocks {
 	 * @return array<string,array<string,mixed>>
 	 */
 	public static function schema(): array {
-		$prop = static function ( $type, string $description, array $extra = array() ): array {
+		$prop    = static function ( $type, string $description, array $extra = array() ): array {
 			return array_merge(
 				array(
 					'description' => $description,
@@ -362,22 +490,30 @@ final class Blocks {
 				$extra
 			);
 		};
-		$date = array(
+		$date    = array(
 			'type'       => 'object',
 			'properties' => array(
 				'value' => array( 'type' => 'string' ),
 				'label' => array( 'type' => 'string' ),
 			),
 		);
+		$indexes = array(
+			'type'  => 'array',
+			'items' => array( 'type' => 'integer' ),
+		);
 		return array(
-			'ask'      => $prop( 'boolean', 'Whether the cart is asked for a date.' ),
-			'choice'   => $prop( 'string', 'delivery or pickup.', array( 'enum' => array( 'delivery', 'pickup' ) ) ),
-			'label'    => $prop( 'string', 'The field label.' ),
-			'help'     => $prop( 'string', 'The help text.' ),
-			'required' => $prop( 'boolean', 'Whether a date must be chosen.' ),
-			'status'   => $prop( 'string', 'ok, or no_date when no date can be offered.', array( 'enum' => array( 'ok', 'no_date' ) ) ),
-			'dates'    => $prop( 'array', 'The offered dates.', array( 'items' => $date ) ),
-			'selected' => $prop( array( 'string', 'null' ), 'The date to select first, or null.' ),
+			'ask'          => $prop( 'boolean', 'Whether the cart is asked for a date.' ),
+			'choice'       => $prop( 'string', 'delivery or pickup.', array( 'enum' => array( 'delivery', 'pickup' ) ) ),
+			'label'        => $prop( 'string', 'The field label.' ),
+			'help'         => $prop( 'string', 'The help text.' ),
+			'required'     => $prop( 'boolean', 'Whether a date must be chosen.' ),
+			'status'       => $prop( 'string', 'ok, or no_date when no date can be offered.', array( 'enum' => array( 'ok', 'no_date' ) ) ),
+			'dates'        => $prop( 'array', 'The offered dates.', array( 'items' => $date ) ),
+			'selected'     => $prop( array( 'string', 'null' ), 'The date to select first, or null.' ),
+			'slot_ask'     => $prop( 'string', 'Whether a time window is asked for: off, optional or required.', array( 'enum' => array( 'off', 'optional', 'required' ) ) ),
+			'slot_windows' => $prop( 'array', 'Every time window of both choices, listed once.', array( 'items' => $date ) ),
+			'slot_sets'    => $prop( 'array', 'Sets of indexes into slot_windows; the windows one offered date shows.', array( 'items' => $indexes ) ),
+			'slots'        => $prop( 'object', 'For each offered date (Y-m-d), the number of its set in slot_sets.', array( 'additionalProperties' => array( 'type' => 'integer' ) ) ),
 		);
 	}
 
