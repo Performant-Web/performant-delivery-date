@@ -83,9 +83,13 @@ final class Blocks {
 		}
 		wp_enqueue_script( 'perfdd-checkout-blocks', plugins_url( 'assets/checkout-blocks.js', PERFDD_FILE ), array( 'wp-data' ), PERFDD_VERSION, true );
 		$config = array(
-			'fieldLabel' => Settings::label( 'delivery' ),
-			'noDelivery' => __( 'No delivery date can be offered right now. You can still place your order.', 'performant-delivery-date-for-woocommerce' ),
-			'noPickup'   => __( 'No pickup date can be offered right now. You can still place your order.', 'performant-delivery-date-for-woocommerce' ),
+			'fieldLabel'     => Settings::label( 'delivery' ),
+			'noDelivery'     => __( 'No delivery date can be offered right now. You can still place your order.', 'performant-delivery-date-for-woocommerce' ),
+			'noPickup'       => __( 'No pickup date can be offered right now. You can still place your order.', 'performant-delivery-date-for-woocommerce' ),
+			'slotFieldLabel' => __( 'Time', 'performant-delivery-date-for-woocommerce' ),
+			'slotDelivery'   => __( 'Delivery time', 'performant-delivery-date-for-woocommerce' ),
+			'slotPickup'     => __( 'Pickup time', 'performant-delivery-date-for-woocommerce' ),
+			'noPreference'   => __( 'No preference', 'performant-delivery-date-for-woocommerce' ),
 		);
 		wp_add_inline_script( 'perfdd-checkout-blocks', 'window.perfddCheckoutBlocks = ' . wp_json_encode( $config ) . ';', 'before' );
 	}
