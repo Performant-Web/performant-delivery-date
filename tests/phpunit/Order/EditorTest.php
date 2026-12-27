@@ -146,7 +146,8 @@ class EditorTest extends WP_UnitTestCase {
 		$notes = wc_get_order_notes( array( 'order_id' => $order->get_id() ) );
 		$ours  = array();
 		foreach ( $notes as $note ) {
-			if ( false !== ( strpos( $note->content, 'date changed' ) || strpos( $note->content, 'time changed' ) ) ) {
+			$c = $note->content;
+			if ( false !== strpos( $c, 'date changed' ) || false !== strpos( $c, 'time changed' ) ) {
 				$this->assertFalse( (bool) $note->customer_note );
 				$ours[] = $note->content;
 			}
@@ -331,6 +332,49 @@ class EditorTest extends WP_UnitTestCase {
 		$this->assertSame( '', $order->get_meta( '_perfdd_original_slot' ) );
 		$this->assertSame( array(), $this->notes( $order ) );
 		$this->assertSame( 0, $this->mails );
+	}
+
+	/**
+	 * Both storages.
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_a_pickup_window_change_gets_exactly_one_pickup_note( string $hpos ) {
+		$this->as_user( 'shop_manager' );
+		$order = $this->order( $hpos, '2027-03-05', 'local_pickup' );
+		$order->update_meta_data( '_perfdd_choice', 'pickup' );
+		$order->update_meta_data( '_perfdd_slot', '09:00-12:00' );
+		$order->save();
+
+		$order = $this->post( $order, '2027-03-05', true, '13:00-16:00' );
+		$this->assertSame(
+			array( 'Pickup time changed from 09:00 to 12:00 to 13:00 to 16:00 by Sam Keeper' ),
+			$this->notes( $order )
+		);
+	}
+
+	/**
+	 * Both storages.
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_a_date_only_change_keeps_the_window_and_adds_only_the_date_note( string $hpos ) {
+		$this->as_user( 'shop_manager' );
+		$order = $this->order( $hpos, '2027-03-05' );
+		$order->update_meta_data( '_perfdd_slot', '09:00-12:00' );
+		$order->save();
+
+		// The window field is not posted, so the window must be left alone.
+		$order = $this->post( $order, '2027-03-08' );
+		$this->assertSame( '2027-03-08', $order->get_meta( '_perfdd_date' ) );
+		$this->assertSame( '09:00-12:00', $order->get_meta( '_perfdd_slot' ) );
+		$this->assertSame( '', $order->get_meta( '_perfdd_original_slot' ) );
+		$this->assertSame(
+			array( 'Delivery date changed from Friday, 5 March 2027 to Monday, 8 March 2027 by Sam Keeper' ),
+			$this->notes( $order )
+		);
 	}
 
 	public function test_the_field_is_prefilled_and_the_copy_text_has_the_window() {
