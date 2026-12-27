@@ -1,4 +1,5 @@
 import { test, expect, type Page, type RequestUtils } from '@wordpress/e2e-test-utils-playwright';
+import { BLOCK_CHECKOUT, CLASSIC_CHECKOUT, useCheckoutPage, type CheckoutPage } from './utils/checkout-page';
 
 // The time window row in the classic checkout (SPEC F10; §12 P2): the shopper picks a date and a
 // window and places the order; a forged window is refused.
@@ -42,9 +43,8 @@ async function writeForm( page: Page, state: FormState ): Promise< void > {
 
 test.describe( 'classic checkout time windows', () => {
 	let requestUtils: RequestUtils;
-	let pageId = 0;
+	let checkout: CheckoutPage | undefined;
 	let productId = 0;
-	let oldCheckout = '';
 	let codWasOn = false;
 	let oldTimezone = '';
 	let comingSoon = 'no';
@@ -61,15 +61,7 @@ test.describe( 'classic checkout time windows', () => {
 		comingSoon = options.woocommerce_coming_soon ?? 'no';
 		await requestUtils.rest( { method: 'POST', path: '/wc-admin/options', data: { woocommerce_coming_soon: 'no' } } );
 
-		const page = ( await requestUtils.rest( {
-			method: 'POST',
-			path: '/wp/v2/pages',
-			data: { title: 'Classic checkout', status: 'publish', content: '<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->' },
-		} ) ) as { id: number };
-		pageId = page.id;
-		const setting = ( await requestUtils.rest( { path: '/wc/v3/settings/advanced/woocommerce_checkout_page_id' } ) ) as { value: string };
-		oldCheckout = String( setting.value );
-		await requestUtils.rest( { method: 'PUT', path: '/wc/v3/settings/advanced/woocommerce_checkout_page_id', data: { value: String( pageId ) } } );
+		checkout = await useCheckoutPage( requestUtils, CLASSIC_CHECKOUT );
 
 		const product = ( await requestUtils.rest( {
 			method: 'POST',
@@ -99,8 +91,7 @@ test.describe( 'classic checkout time windows', () => {
 			await requestUtils.rest( { method: 'DELETE', path: `/wc/v3/shipping/zones/0/methods/${ id }`, params: { force: true } } );
 		}
 		await requestUtils.rest( { method: 'DELETE', path: `/wc/v3/products/${ productId }`, params: { force: true } } );
-		await requestUtils.rest( { method: 'PUT', path: '/wc/v3/settings/advanced/woocommerce_checkout_page_id', data: { value: oldCheckout } } );
-		await requestUtils.rest( { method: 'DELETE', path: `/wp/v2/pages/${ pageId }`, params: { force: true } } );
+		await checkout?.restore();
 		await requestUtils.rest( { method: 'POST', path: '/wp/v2/settings', data: { timezone: oldTimezone } } );
 		await requestUtils.rest( { method: 'POST', path: '/wc-admin/options', data: { woocommerce_coming_soon: comingSoon } } );
 	} );
@@ -120,7 +111,7 @@ test.describe( 'classic checkout time windows', () => {
 		const guest = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		const shop = await guest.newPage();
 		await shop.goto( `/?add-to-cart=${ productId }` );
-		await shop.goto( `/?page_id=${ pageId }` );
+		await shop.goto( `/?page_id=${ checkout!.id }` );
 
 		await expect( shop.locator( 'tr.perfdd-slot' ).getByText( 'Delivery time' ) ).toBeVisible();
 		await shop.locator( '#perfdd_slot' ).selectOption( '09:00-12:00' );
@@ -158,8 +149,7 @@ test.describe( 'classic checkout time windows', () => {
 test.describe( 'block checkout time windows', () => {
 	let requestUtils: RequestUtils;
 	let productId = 0;
-	let checkoutId = '';
-	let oldContent = '';
+	let checkout: CheckoutPage | undefined;
 	let codWasOn = false;
 	let oldTimezone = '';
 	let comingSoon = 'no';
@@ -175,13 +165,7 @@ test.describe( 'block checkout time windows', () => {
 		comingSoon = options.woocommerce_coming_soon ?? 'no';
 		await requestUtils.rest( { method: 'POST', path: '/wc-admin/options', data: { woocommerce_coming_soon: 'no' } } );
 
-		const setting = ( await requestUtils.rest( { path: '/wc/v3/settings/advanced/woocommerce_checkout_page_id' } ) ) as { value: string };
-		checkoutId = String( setting.value );
-		const page = ( await requestUtils.rest( { path: `/wp/v2/pages/${ checkoutId }`, params: { context: 'edit' } } ) ) as { content: { raw: string } };
-		oldContent = page.content.raw;
-		if ( ! oldContent.includes( 'wp:woocommerce/checkout' ) ) {
-			await requestUtils.rest( { method: 'POST', path: `/wp/v2/pages/${ checkoutId }`, data: { content: '<!-- wp:woocommerce/checkout /-->' } } );
-		}
+		checkout = await useCheckoutPage( requestUtils, BLOCK_CHECKOUT );
 
 		const product = ( await requestUtils.rest( {
 			method: 'POST',
@@ -211,7 +195,7 @@ test.describe( 'block checkout time windows', () => {
 			await requestUtils.rest( { method: 'DELETE', path: `/wc/v3/shipping/zones/0/methods/${ id }`, params: { force: true } } );
 		}
 		await requestUtils.rest( { method: 'DELETE', path: `/wc/v3/products/${ productId }`, params: { force: true } } );
-		await requestUtils.rest( { method: 'POST', path: `/wp/v2/pages/${ checkoutId }`, data: { content: oldContent } } );
+		await checkout?.restore();
 		await requestUtils.rest( { method: 'POST', path: '/wp/v2/settings', data: { timezone: oldTimezone } } );
 		await requestUtils.rest( { method: 'POST', path: '/wc-admin/options', data: { woocommerce_coming_soon: comingSoon } } );
 	} );
@@ -236,7 +220,7 @@ test.describe( 'block checkout time windows', () => {
 		const guest = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
 		const shop = await guest.newPage();
 		await shop.goto( `/?add-to-cart=${ productId }` );
-		await shop.goto( `/?page_id=${ checkoutId }` );
+		await shop.goto( `/?page_id=${ checkout!.id }` );
 
 		const date = shop.locator( '#order-perfdd-date' );
 		const slot = shop.locator( '#order-perfdd-slot' );
