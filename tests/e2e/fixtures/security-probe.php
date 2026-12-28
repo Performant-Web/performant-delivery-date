@@ -9,6 +9,8 @@
  * - `ajax`: the admin-ajax hooks (`wp_ajax_*`, `wp_ajax_nopriv_*`) named `perfdd_*` or with a
  *   callback in our plugin's folder;
  * - `admin_post`: the same for `admin_post_*` and `admin_post_nopriv_*`;
+ * - `order_save`: `woocommerce_process_shop_order_meta` when one of its callbacks is ours (the order
+ *   screen's save: src/Order/Editor.php);
  * - `rest`: the REST routes under `/perfdd/` or with a callback in our plugin's folder;
  * - `nonce`: with `?nonce_for=<action>`, the current user's nonce for that action, so the spec can
  *   send a valid nonce from a user who lacks the capability.
@@ -78,6 +80,27 @@ function perfdd_e2e_our_hooks( array $prefixes ): array {
 }
 
 /**
+ * The order-save hook, if one of its callbacks is ours (the name is listed once, or not at all).
+ *
+ * @return string[]
+ */
+function perfdd_e2e_order_save_hooks(): array {
+	global $wp_filter;
+	$name = 'woocommerce_process_shop_order_meta';
+	if ( empty( $wp_filter[ $name ] ) ) {
+		return array();
+	}
+	foreach ( $wp_filter[ $name ]->callbacks as $callbacks ) {
+		foreach ( $callbacks as $callback ) {
+			if ( perfdd_e2e_is_ours( $callback['function'] ) ) {
+				return array( $name );
+			}
+		}
+	}
+	return array();
+}
+
+/**
  * The REST routes that are ours: under our namespace, or with a callback in our folder.
  *
  * @return string[]
@@ -107,6 +130,7 @@ add_action(
 			array(
 				'ajax'       => perfdd_e2e_our_hooks( array( 'wp_ajax_', 'wp_ajax_nopriv_' ) ),
 				'admin_post' => perfdd_e2e_our_hooks( array( 'admin_post_', 'admin_post_nopriv_' ) ),
+				'order_save' => perfdd_e2e_order_save_hooks(),
 				'rest'       => perfdd_e2e_our_routes(),
 				'nonce'      => '' === $nonce_for ? '' : wp_create_nonce( $nonce_for ),
 			)
