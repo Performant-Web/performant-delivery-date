@@ -100,7 +100,7 @@ final class Lifecycle {
 		if ( ! function_exists( 'wp_add_privacy_policy_content' ) ) {
 			return;
 		}
-		$text = __( 'When you place an order and choose a delivery or pickup date, this store saves that date on your order, with whether it is a delivery or a pickup. It is kept with the order for as long as the store keeps the order, and it is removed when the order is erased. No cookie or other record about you is kept for this.', 'performant-delivery-date-for-woocommerce' );
+		$text = __( 'When you place an order and choose a delivery or pickup date, and a time window if the store asks for one, this store saves them on your order, with whether it is a delivery or a pickup. They are kept with the order for as long as the store keeps the order, and they are removed when the order is erased. No cookie or other record about you is kept for this.', 'performant-delivery-date-for-woocommerce' );
 		wp_add_privacy_policy_content( 'Performant Delivery Date for WooCommerce', wp_kses_post( wpautop( $text ) ) );
 	}
 
