@@ -7,7 +7,7 @@
 | Slug | `performant-delivery-date-for-woocommerce` (free on WordPress.org when the research checked it, 2026-12-25; recheck before submission). The repository is `performant-delivery-date` |
 | Status | approved 2026-12-25 |
 | Category | store-operations |
-| Last updated | 2026-12-26 (v0.2 added) |
+| Last updated | 2026-12-28 (release gate: readme, rollback note and privacy text checked against the code; v0.2 added 2026-12-26) |
 | Minimum versions | WordPress 6.8, PHP 8.0, WooCommerce: the current release and the one before it (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-delivery-date.md` (figures of 2026-12-25) |
 | Taste and defaults | factory [`design-guidance.md`](https://github.com/Performant-Web/factory/blob/main/design-guidance.md) |
@@ -404,14 +404,14 @@ Edge cases to test (v0.2 adds: a window starting at the exact store time, a wind
 ## 13. Privacy, security and outside connections
 
 - **External requests:** none. No telemetry.
-- **Personal data:** a chosen date and a choice on an order the shopper placed. A date on its own does not identify anyone, and it sits with the order, in the shop's own database, for as long as the order exists. The plugin registers no exporter or eraser of its own; its suggested privacy-policy text says what is stored, and WooCommerce's order erasure removes the order. (§15 question 5 confirms with the factory's legal check.)
+- **Personal data:** a chosen date and a choice on an order the shopper placed. A date on its own does not identify anyone, and it sits with the order, in the shop's own database, for as long as the order exists. The failure counters in `perfdd_status` keep, for 30 days, the order numbers and dates of orders placed without a date or without a time (F8's status header links to them); they hold no shopper details. The plugin registers no exporter or eraser of its own; its suggested privacy-policy text says what is stored, and WooCommerce's order erasure removes the order. (§15 question 5 confirms with the factory's legal check.)
 - **Security.** The date is read from the request as a string, matched to `Y-m-d`, checked by `Calendar` and only then stored; output is escaped (`esc_html`); our screen actions check `manage_woocommerce` and a nonce; the order edit checks `edit_shop_orders` and a nonce.
 
 ## 14. Install, upgrade, deactivate, uninstall
 
 - **Install:** activation checks PHP, WordPress and WooCommerce versions and disables itself with a Plugins-screen message when one is too old. It declares HPOS and block checkout compatibility. It asks for no date until the owner saves the settings once, so installing never changes a live checkout.
 - **Upgrade:** versioned, idempotent migrations (CORE C12). v0.1 is the first release; later releases migrate settings and keep every order's meta.
-- **Deactivate:** removes the field from checkout and stops showing the date; every setting and every order's date stays.
+- **Deactivate:** removes the field from checkout and stops showing the date; every setting and every order's date stays. Nothing is deleted and no scheduled event is left behind (the plugin has no deactivation hook and no cron). The rollback steps for a release are in [`docs/ROLLBACK.md`](docs/ROLLBACK.md).
 - **Uninstall:** removes the options, transients and the order meta in the table above, unless "Keep data" is ticked on our screen (which keeps all of it, so a reinstall shows the same dates). Private order notes stay: they are WooCommerce's order history. A multisite uninstall does this per site.
 
 ## 15. Open questions
