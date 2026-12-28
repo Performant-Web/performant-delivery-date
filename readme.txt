@@ -2,6 +2,8 @@
 Tags: delivery date, pickup date, local pickup, checkout, woocommerce
 Requires at least: 6.8
 Tested up to: 7.2
+WC requires at least: 10.7
+WC tested up to: 11.4.1
 Requires PHP: 8.0
 Stable tag: 0.1.0
 License: GPLv2 or later
@@ -16,22 +18,22 @@ Performant Delivery Date for WooCommerce lets shoppers choose a delivery date, o
 What it does:
 
 * Works in the classic checkout and the block checkout.
-* Delivery or pickup rules are separate. The longest lead time wins in a mixed cart.
+* Delivery and pickup have their own rules. A cart's lead time is the longest of the lead times that apply to it.
 * The chosen date is checked again on the server when the order is placed, in your store's time zone.
 * Shoppers can choose a time window (time slot) after the date, in the classic and block checkout. Delivery and pickup each have their own list of windows, a window can be limited to some weekdays, windows that have already started today are not offered, and the window is checked again when the order is placed.
 * The date and the time window show on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails.
 * You can change a date or a time window on the order screen. Each change adds a private order note and keeps the shopper's original date.
-* Orders whose date is now closed or past are flagged "Date no longer open". Nothing changes the date.
+* Orders that are Processing or On hold and whose date is now closed or past are flagged "Date no longer open". Nothing changes the date.
 * A status header, a WP-CLI command (`wp performant-dd check`) and Site Health → Info help you check the setup.
 
 Everything here is free: no account, no card, no key.
 
-What it does not do (yet): limits on deliveries per day or slot, pickup locations, and dates on product, shop or cart pages.
+What it does not do (yet): limits on deliveries per day or per time window, separate rules for each pickup location, and dates on product, shop or cart pages.
 
 == Installation ==
 
 1. Upload the plugin or install it from the Plugins screen, then activate it.
-2. Go to WooCommerce → Delivery Date, choose "Ask for a date" and save.
+2. Go to WooCommerce → Delivery Date, choose delivery, pickup or both under "Ask for a date" and save.
 
 Nothing changes at checkout until you save the settings once.
 
@@ -71,7 +73,7 @@ You have no closed dates in the next 12 months, so every open weekday is offered
 
 = What is "Date no longer open" on an order? =
 
-The date was closed or is now in the past, after the shopper chose it. The plugin keeps the date and only flags the order. Change it on the order screen if you need to.
+The order is Processing or On hold, and its date was closed or is now in the past, after the shopper chose it. The plugin keeps the date and only flags the order. Change it on the order screen if you need to.
 
 = Why does a shopper see "That time is no longer available. Please choose another time."? =
 
@@ -107,32 +109,23 @@ Ask on the plugin's support forum on WordPress.org. Include the versions and set
 
 == Privacy ==
 
-This plugin makes no outside requests, has no tracking and sets no cookies. It stores the chosen date, the time window when one is asked for, and whether it was delivery or pickup on each order, in your own database.
+This plugin makes no outside requests, has no tracking and sets no cookies. On each order it stores, in your own database, the chosen date, whether it was delivery or pickup, the lead time that applied, and the time window when one is asked for. If a shop manager changes the date or the time window, it also keeps the shopper's original. For the status header it keeps, for 30 days, the order numbers of orders placed without a date or without a time.
 
 == Changelog ==
 
 = 0.1.0 =
-* In development.
-* Settings screen: ask for a time window (off, optional, required) and the delivery and pickup time windows, one per line, with the errors named by line.
-* Readme: description, FAQ and privacy.
-* Classic checkout: a delivery or pickup date list in the order summary, which follows a shipping method or cart change, and the chosen date is checked again when the order is placed.
-* Classic checkout: a delivery or pickup time row after the date, listing the windows offered on the chosen date, checked again when the order is placed.
-* Block checkout (server side): the date field is registered with WooCommerce's additional checkout fields, the cart's offered dates are in the Store API cart (extensions.perfdd), and the chosen date is checked again when the order is placed.
-* Block checkout: a small script (checkout page only) shows only the cart's dates, the delivery or pickup label, the help text and the first date preselected, and follows shipping method and cart changes.
-* Block checkout: the time field lists only the windows offered on the chosen date, keeps the chosen window while it is still offered, and is hidden until a date is chosen.
-* The chosen date is shown on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails (the customer's and the admin's).
-* The chosen time window is saved on the order with the date. A time field that did not load is noted on the order and counted with the missing dates.
-* The chosen time window is shown with the date on the order screen, in the orders list, on the customer's order page and in the emails, in the site's time format (filter: perfdd_slot_label).
-* Uninstall removes the saved time window and the original window on orders, as it removes the dates, unless "Keep data" is ticked.
-* On the order screen the shop can set or clear the time window next to the date; the shopper's first window is kept and a private note records each change. No email is sent.
-* A shop manager can change the date on the order screen (any date, open or closed). Each change adds a private order note and keeps the shopper's original date. "Copy to customer note" fills WooCommerce's note box for the owner to send; the plugin sends no email.
-* "Fall back to the order notes" (off by default): when the classic checkout could not print the date field, shoppers are asked to type the date in the order notes, and the note starts with "Delivery date wanted:".
-* Orders that are Processing or On hold and whose date is now closed or past are flagged "Date no longer open" in the orders list, and the first 20 are listed on the plugin's screen. Nothing changes the date.
-* WP-CLI: `wp performant-dd check --choice=delivery --lead=2 --at="2027-03-01 10:00"` prints what "Check a date" shows on the plugin's screen and records nothing.
-* "Check a date" and the WP-CLI check list the time windows on the earliest date (for example "Time windows on Monday, 2027-03-01: 13:00-16:00"), and say which have already started. Shown only when "Ask for a time window" is on.
-* Needs WooCommerce 10.7 or newer. When WooCommerce is missing or older, the plugin does nothing and shows a notice on the Plugins screen.
-* WooCommerce → Delivery Date ends with a "Copy diagnostics" block and a copy button (the block can also be selected by hand when JavaScript is off).
-* Site Health → Info lists the plugin's versions, settings and status, with no shopper data, for support.
-* Suggested privacy-policy text in Settings → Privacy → Policy Guide: the delivery or pickup date is stored on the order and removed when the order is erased. No exporter or eraser of its own.
-* Deleting the plugin removes its settings, closed dates, saved form errors and every order's delivery date, on each site, unless "Keep data when the plugin is deleted" is ticked. Private order notes stay. Deactivating never removes anything.
-* Multisite: each site keeps its own settings, closed dates and time zone; a date answer never carries over from one site to another in the same request.
+* First release.
+* Ask shoppers for a delivery or pickup date at checkout, in the classic and block checkout. Choose delivery, pickup or both.
+* Your rules: lead time in business days, a cut-off hour, open weekdays, closed dates and date ranges (optionally every year), and a maximum number of days ahead.
+* The date is checked again when the order is placed. A date that is no longer open is refused and the shopper chooses another.
+* Optional time windows for delivery and pickup, set on the settings screen, one per line. Windows are offered for the chosen date only, not once they have started that day, and are checked again when the order is placed.
+* The date and the time window show on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails.
+* A shop manager can change the date or the time window on the order screen, to any date. Each change adds a private order note and keeps the shopper's original. "Copy to customer note" fills WooCommerce's note box for you to send; the plugin sends no email.
+* Orders that are Processing or On hold and whose date is now closed or past are flagged "Date no longer open" in the orders list. The plugin's screen lists the first 20. Nothing changes the date.
+* "Fall back to the order notes" (off by default): when the classic checkout cannot show the date field, shoppers type the date in the order notes.
+* A status header, "Check a date" on the plugin's screen, and the WP-CLI command `wp performant-dd check`, which shows the same answer and records nothing. The "Check a date" answer and the WP-CLI command also list the time windows on the earliest date and which have already started.
+* Site Health → Info lists the plugin's versions, settings and status, with no shopper data, and a "Copy diagnostics" block on the plugin's screen gives the same for support.
+* Needs WooCommerce 10.7 or newer. When WooCommerce is missing or older, the plugin stays inactive and shows a notice on the Plugins screen.
+* Suggested privacy-policy text in Settings → Privacy → Policy Guide. The plugin has no data exporter or eraser of its own: the date is removed when WooCommerce erases the order.
+* Deleting the plugin removes its settings, closed dates and saved errors, and every order's date and time window, on each site, unless "Keep data when the plugin is deleted" is ticked. Private order notes stay. Deactivating removes nothing.
+* Multisite: each site keeps its own settings, closed dates and time zone.
