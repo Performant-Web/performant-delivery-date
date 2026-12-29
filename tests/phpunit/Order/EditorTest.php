@@ -93,6 +93,8 @@ class EditorTest extends WP_UnitTestCase {
 			$order->update_meta_data( '_perfdd_choice', 'delivery' );
 		}
 		$order->save();
+		// Setting the status sends WooCommerce's new-order mail. That is setup, not the edit, so the count starts here.
+		$this->mails = 0;
 		return wc_get_order( $order->get_id() );
 	}
 
