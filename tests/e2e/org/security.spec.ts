@@ -13,7 +13,8 @@ const REST: string[] = [];
 const AJAX: string[] = [];
 const ADMIN_POST: string[] = [ 'admin_post_perfdd_save_settings' ];
 // The order screen's save (src/Order/Editor.php), run on the order edit form's POST.
-const ORDER_SAVE: string[] = [ 'woocommerce_process_shop_order_meta' ];
+// One entry per callback of ours on that hook: `<hook>: <Class::method | function | closure>`.
+const ORDER_SAVE: string[] = [ 'woocommerce_process_shop_order_meta: Performant\\DeliveryDate\\Order\\Editor::save' ];
 
 const NONCE_ACTION = 'perfdd_edit_date';
 const FIELDS = { date: 'perfdd_date_edit', slot: 'perfdd_slot_edit', nonce: 'perfdd_edit_nonce' };
