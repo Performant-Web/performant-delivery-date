@@ -16,6 +16,8 @@ Let shoppers pick a delivery or pickup date at checkout, limited by lead time, c
 
 Performant Delivery Date for WooCommerce lets shoppers choose a delivery date, or a pickup date when they pick local pickup, at checkout. Your rules decide which dates are offered: lead time in business days, a cut-off hour, the weekdays you are open, closed dates and date ranges (optionally every year), and a maximum number of days ahead.
 
+Limit orders per date, for delivery and pickup apart, and per time window. A full date or time is no longer offered at checkout and is refused if sent anyway. You can still move an order to a full date yourself.
+
 What it does:
 
 * Works in the classic checkout and the block checkout.
@@ -29,7 +31,7 @@ What it does:
 
 Everything here is free: no account, no card, no key.
 
-What it does not do (yet): limits on deliveries per day or per time window, separate rules for each pickup location, and dates on product, shop or cart pages.
+What it does not do (yet): limits per product, zone or weekday, a waiting list, separate rules for each pickup location, and dates on product, shop or cart pages.
 
 == Installation ==
 
@@ -100,6 +102,18 @@ The time field could not load at checkout, so the order went through with the da
 
 An order in the last 30 days went through without a time window because the time field did not load. The header links to the list of those orders. When there are more, the header says "orders ... were placed without a time".
 
+= What does a shopper see when a date is full? =
+
+"That date is full. Please choose another." For a time window it is "That time is full. Please choose another." The full date or window is not offered at checkout, so a shopper only sees this if the limit was reached after the page loaded. The order is not stored with the full date.
+
+= What if two shoppers want the last place? =
+
+Only one order is placed and the other shopper is asked to choose again. If the store is very busy, the order goes through without the limit check and gets a private note, "The order limit was not checked because the store was busy." The status header then says "1 order in the last 30 days was placed without the order limit check because the store was busy." When there are more, it says "orders ... were placed without the order limit check because the store was busy."
+
+= How do I set a limit on a time window? =
+
+On the settings screen, add a number at the end of the window's line, such as `09:00-12:00 Mon,Tue 5`, which allows five orders in that window on Mondays and Tuesdays. Leave the number off for no limit. For a whole date, set "Orders per date" for delivery or pickup, and leave it empty for no limit.
+
 = Does the plugin send emails? =
 
 No. The date and the time window appear in WooCommerce's own order emails. To tell a customer about a date, use "Copy to customer note" on the order screen and send it with WooCommerce.
@@ -110,12 +124,16 @@ Ask on the plugin's support forum on WordPress.org. Include the versions and set
 
 == Privacy ==
 
-This plugin makes no outside requests, has no tracking and sets no cookies. On each order it stores, in your own database, the chosen date, whether it was delivery or pickup, the lead time that applied, and the time window when one is asked for. If a shop manager changes the date or the time window, it also keeps the shopper's original. For the status header it keeps, for 30 days, the order numbers of orders placed without a date or without a time.
+This plugin makes no outside requests, has no tracking and sets no cookies. On each order it stores, in your own database, the chosen date, whether it was delivery or pickup, the lead time that applied, and the time window when one is asked for. If a shop manager changes the date or the time window, it also keeps the shopper's original. For the status header it keeps, for 30 days, the order numbers of orders placed without a date or without a time. For the order limits it keeps one count of orders per date and time window, with no order or shopper details; deleting the plugin removes it unless "Keep data" is ticked.
 
 == Changelog ==
 
 = 0.3.0 (unreleased) =
+* Order limits: "Orders per date" for delivery and pickup apart, and an optional limit on each time window (add a number to the window's line). A full date or window is not offered at checkout.
+* The limit is checked again when the order is placed, under a lock, so two shoppers cannot take the last place. A full date or time is refused.
+* The status header shows two new rows: orders placed without the limit check because the store was busy, and order counts that were rebuilt after they could not be read.
 * "Check a date" and the WP-CLI check leave full dates and full time windows out of the dates and windows they say are offered, and list them as full, with the orders taken and the limit.
+* Deleting the plugin also removes the order counts, unless "Keep data when the plugin is deleted" is ticked.
 
 = 0.1.0 =
 * First release.
