@@ -9,6 +9,7 @@ namespace Performant\DeliveryDate\Tests;
 
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Performant\DeliveryDate\Lifecycle;
+use Performant\DeliveryDate\Order\Counts;
 use WP_UnitTestCase;
 
 /**
@@ -21,6 +22,7 @@ class UninstallTest extends WP_UnitTestCase {
 		'_transient_perfdd_err_1',
 		'_transient_timeout_perfdd_err_1',
 		'perfdd_closed_dates',
+		'perfdd_counts',
 		'perfdd_settings',
 		'perfdd_status',
 	);
@@ -97,7 +99,7 @@ class UninstallTest extends WP_UnitTestCase {
 
 		Lifecycle::uninstall();
 
-		$this->assertSame( self::KEPT_OPTIONS, $this->our_options(), 'The three options and the transient with its timeout stay.' );
+		$this->assertSame( self::KEPT_OPTIONS, $this->our_options(), 'The four options and the transient with its timeout stay.' );
 		$meta = 'yes' === $hpos ? $this->our_meta( 'wc_orders_meta' ) : $this->our_meta( 'postmeta' );
 		$this->assertSame( $this->sorted_meta_keys(), $meta, 'The six meta keys stay.' );
 	}
@@ -120,7 +122,7 @@ class UninstallTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->our_options(), 'Site 1 is cleaned.' );
 		$this->assertSame( array(), $this->our_meta( 'postmeta' ) );
 		switch_to_blog( $site_2 );
-		$this->assertSame( self::KEPT_OPTIONS, $this->our_options(), 'Site 2 keeps its options and transient.' );
+		$this->assertSame( self::KEPT_OPTIONS, $this->our_options(), 'Site 2 keeps its options, counts and transient.' );
 		$this->assertSame( $this->sorted_meta_keys(), $this->our_meta( 'postmeta' ), 'Site 2 keeps its meta.' );
 		restore_current_blog();
 	}
@@ -174,13 +176,27 @@ class UninstallTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The three options and a form-error transient.
+	 * The four options (perfdd_counts holds one date with one order on it) and a form-error transient.
 	 *
 	 * @param bool $keep_data The "Keep data" setting.
 	 */
 	private function seed_options( bool $keep_data ): void {
 		update_option( 'perfdd_settings', array( 'keep_data' => $keep_data ), false );
 		update_option( 'perfdd_closed_dates', array( array( '2030-12-25', '2030-12-26' ) ), false );
+		update_option(
+			Counts::OPTION,
+			array(
+				'v'        => 1,
+				'delivery' => array(
+					'2030-01-02' => array(
+						'date'  => 1,
+						'slots' => array(),
+					),
+				),
+				'pickup'   => array(),
+			),
+			false
+		);
 		update_option( 'perfdd_status', array( 'failures' => 1 ), false );
 		set_transient( 'perfdd_err_1', array( 'label' => 'Too long.' ), 60 );
 	}
