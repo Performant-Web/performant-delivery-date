@@ -7,7 +7,7 @@
 | Slug | `performant-delivery-date-for-woocommerce` (free on WordPress.org when the research checked it, 2026-12-25; recheck before submission). The repository is `performant-delivery-date` |
 | Status | approved 2026-12-25 |
 | Category | store-operations |
-| Last updated | 2026-12-28 (release gate: readme, rollback note and privacy text checked against the code; v0.2 added 2026-12-26) |
+| Last updated | 2026-12-30 (§10: two v0.3 budget rows for the order-limit lock, issue #150; release gate: readme, rollback note and privacy text checked against the code; v0.2 added 2026-12-26) |
 | Minimum versions | WordPress 6.8, PHP 8.0, WooCommerce: the current release and the one before it (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-delivery-date.md` (figures of 2026-12-25) |
 | Taste and defaults | factory [`design-guidance.md`](https://github.com/Performant-Web/factory/blob/main/design-guidance.md) |
@@ -408,6 +408,8 @@ The form refuses and keeps the earlier value (as F1) for a limit that is not a w
 | Background work | none; the flagged list reads at most 20 orders by meta query | — |
 | **v0.2** Checkout page load with slots on | no extra query (the slot lists are in the settings option already read) and no extra script or style; the Store API data adds ≤ 2 KB | the checkout test with the query counter and a size check |
 | **v0.2** The request where an order is placed, slots on | still at most 2 extra queries; the slot check in ≤ 2 ms of our code | a test on that request |
+| **v0.3** Checkout page load with a limit set | no extra query (the counts are primed with the settings in the same `wp_prime_option_caches()` call) and no extra script or style | the checkout test with the query counter and a size check |
+| **v0.3** The request where an order is placed, a limit applying | at most 6 extra queries: the 2 above, plus `GET_LOCK`, a fresh read of `perfdd_counts`, its write and `RELEASE_LOCK`; with no limit applying, still at most 2. The count check in ≤ 2 ms of our code, not counting the lock wait | a test on that request, with and without a limit |
 
 ## 11. Compatibility
 
