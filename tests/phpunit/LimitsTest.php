@@ -131,6 +131,24 @@ class LimitsTest extends TestCase {
 		$this->assertSame( array( '17:00-18:00', '18:00-19:00' ), Limits::open_slots( $counts, 'delivery', '2027-03-05', $slots ) );
 	}
 
+	public function test_open_slots_treats_a_zero_or_empty_limit_as_no_limit() {
+		$counts = Limits::add( Limits::empty_counts(), 'delivery', '2027-03-05', '09:00-12:00', 1 );
+		$counts = Limits::add( $counts, 'delivery', '2027-03-05', '09:00-12:00', 1 );
+		$counts = Limits::add( $counts, 'delivery', '2027-03-05', '09:00-12:00', 1 );
+		$counts = Limits::add( $counts, 'delivery', '2027-03-05', '09:00-12:00', 1 );
+		$counts = Limits::add( $counts, 'delivery', '2027-03-05', '09:00-12:00', 1 );
+		$zero   = array( array( 'from' => '09:00', 'to' => '12:00', 'days' => array(), 'limit' => 0 ) );
+		$empty  = array( array( 'from' => '09:00', 'to' => '12:00', 'days' => array(), 'limit' => '' ) );
+		$this->assertSame( array( '09:00-12:00' ), Limits::open_slots( $counts, 'delivery', '2027-03-05', $zero ) );
+		$this->assertSame( array( '09:00-12:00' ), Limits::open_slots( $counts, 'delivery', '2027-03-05', $empty ) );
+	}
+
+	public function test_open_slots_still_leaves_out_a_window_at_limit_one() {
+		$counts = Limits::add( Limits::empty_counts(), 'delivery', '2027-03-05', '09:00-12:00', 1 );
+		$slots  = array( array( 'from' => '09:00', 'to' => '12:00', 'days' => array(), 'limit' => 1 ) );
+		$this->assertSame( array(), Limits::open_slots( $counts, 'delivery', '2027-03-05', $slots ) );
+	}
+
 	public function test_source_is_pure() {
 		$src = (string) file_get_contents( dirname( __DIR__, 2 ) . '/src/Limits.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 		foreach ( array( 'apply_filters', 'get_option', 'wp_', '__(' ) as $needle ) {

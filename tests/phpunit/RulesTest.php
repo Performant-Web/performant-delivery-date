@@ -235,7 +235,6 @@ class RulesTest extends WP_UnitTestCase {
 	public function test_every_date_full_gives_no_date() {
 		$this->need_woo();
 		$this->limit_settings( array( 'delivery_limit' => '1' ) );
-		$all = Rules::for_cart( WC()->cart, array( 'flat_rate:1' ) );
 		WC()->cart->add_to_cart( $this->product()->get_id() );
 		$dates = Rules::for_cart( WC()->cart, array( 'flat_rate:1' ) )['offered']['dates'];
 		foreach ( $dates as $ymd ) {

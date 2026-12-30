@@ -241,7 +241,7 @@ final class Limits {
 		$limits = array();
 		foreach ( $slots as $slot ) {
 			$text            = Slots::text( $slot );
-			$limit           = isset( $slot['limit'] ) ? (int) $slot['limit'] : null;
+			$limit           = ! empty( $slot['limit'] ) ? (int) $slot['limit'] : null;
 			$limits[ $text ] = self::smaller( $limits[ $text ] ?? null, $limit );
 		}
 		$open = array();
