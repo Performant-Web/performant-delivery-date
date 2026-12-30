@@ -354,7 +354,7 @@ final class Screen {
 			echo '<p>' . esc_html__( 'Enter a date and time.', 'performant-delivery-date-for-woocommerce' ) . '</p>';
 		} else {
 			$rules     = Rules::calendar_rules( $choice, (int) $lead );
-			$explained = Calendar::explain( $moment, wp_timezone(), $rules );
+			$explained = Rules::explain( $choice, (int) $lead, $moment );
 			self::print_explained( $explained, (string) $rules['cutoff'] );
 			self::print_windows( $explained, $choice, $moment );
 		}
@@ -382,9 +382,11 @@ final class Screen {
 			echo '<p>' . esc_html( sprintf( __( 'Time windows on %s: none set.', 'performant-delivery-date-for-woocommerce' ), $date ) ) . '</p>';
 			return;
 		}
-		if ( $answer['offered'] ) {
+		$full = Rules::full_windows( $choice, (string) $r['earliest'], $answer['offered'] );
+		$open = array_values( array_diff( $answer['offered'], array_column( $full, 'window' ) ) );
+		if ( $open ) {
 			/* translators: 1: a date, 2: time windows as HH:MM-HH:MM, comma-separated. */
-			echo '<p>' . esc_html( sprintf( __( 'Time windows on %1$s: %2$s', 'performant-delivery-date-for-woocommerce' ), $date, implode( ', ', $answer['offered'] ) ) ) . '</p>';
+			echo '<p>' . esc_html( sprintf( __( 'Time windows on %1$s: %2$s', 'performant-delivery-date-for-woocommerce' ), $date, implode( ', ', $open ) ) ) . '</p>';
 		} else {
 			/* translators: %s: a date. */
 			echo '<p>' . esc_html( sprintf( __( 'Time windows on %s: none on this day.', 'performant-delivery-date-for-woocommerce' ), $date ) ) . '</p>';
@@ -392,6 +394,10 @@ final class Screen {
 		foreach ( $answer['started'] as $window ) {
 			/* translators: %s: a time window, HH:MM-HH:MM. */
 			echo '<p>' . esc_html( sprintf( __( '%s has started', 'performant-delivery-date-for-woocommerce' ), $window ) ) . '</p>';
+		}
+		foreach ( $full as $window ) {
+			/* translators: 1: a time window, HH:MM-HH:MM, 2: orders taken, 3: the limit. */
+			echo '<p>' . esc_html( sprintf( __( '%1$s is full (%2$d of %3$d orders)', 'performant-delivery-date-for-woocommerce' ), $window['window'], $window['taken'], $window['limit'] ) ) . '</p>';
 		}
 	}
 
@@ -421,6 +427,9 @@ final class Screen {
 			}
 			echo '<p>' . esc_html__( 'Not counted:', 'performant-delivery-date-for-woocommerce' ) . '</p>' . self::date_list( $items, false ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in date_list().
 		}
+		foreach ( $r['full'] as $full ) {
+			echo '<p>' . esc_html( self::full_line( $full ) ) . '</p>';
+		}
 		if ( 'no_date' === $r['status'] ) {
 			/* translators: 1: day zero, 2: the latest date. */
 			echo '<p>' . esc_html( sprintf( __( 'No date can be offered between %1$s and %2$s. The field would not be required, and orders would go through without a date.', 'performant-delivery-date-for-woocommerce' ), self::show_date( $r['day_zero'] ), self::show_date( $r['latest'] ) ) );
@@ -430,6 +439,21 @@ final class Screen {
 			}
 			echo '</p>';
 		}
+	}
+
+	/**
+	 * A full date: "Full: <date> (n of m orders)", or "(all windows full)" when only its windows are full.
+	 *
+	 * @param array{date:string,taken:int,limit:?int} $full The full date, from Rules::explain().
+	 */
+	private static function full_line( array $full ): string {
+		$date = self::show_date( $full['date'] );
+		if ( null === $full['limit'] ) {
+			/* translators: %s: a date. */
+			return sprintf( __( 'Full: %s (all windows full)', 'performant-delivery-date-for-woocommerce' ), $date );
+		}
+		/* translators: 1: a date, 2: orders taken, 3: the limit. */
+		return sprintf( __( 'Full: %1$s (%2$d of %3$d orders)', 'performant-delivery-date-for-woocommerce' ), $date, $full['taken'], $full['limit'] );
 	}
 
 	/**

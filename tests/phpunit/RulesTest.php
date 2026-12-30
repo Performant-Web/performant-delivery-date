@@ -8,6 +8,7 @@
 namespace Performant\DeliveryDate\Tests;
 
 use DateTimeImmutable;
+use Performant\DeliveryDate\Calendar;
 use Performant\DeliveryDate\Limits;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
@@ -277,5 +278,74 @@ class RulesTest extends WP_UnitTestCase {
 		$offered = Rules::for_cart( WC()->cart, array( 'flat_rate:1' ) )['offered'];
 		$this->assertContains( '2027-03-05', $offered['dates'] );
 		$this->assertSame( array(), $offered['full'] );
+	}
+
+	/** The check moment: Tuesday 2027-03-02, 10:00, in store time. */
+	private function check_moment(): DateTimeImmutable {
+		return new DateTimeImmutable( '2027-03-02 10:00:00', wp_timezone() );
+	}
+
+	public function test_explain_leaves_a_full_date_out_and_lists_it() {
+		$this->limit_settings( array( 'delivery_limit' => '2' ) );
+		$this->take( 'delivery', '2027-03-03', null, 2 );
+		$r = Rules::explain( 'delivery', 1, $this->check_moment() );
+		$this->assertNotContains( '2027-03-03', $r['dates'] );
+		$this->assertSame(
+			array(
+				array(
+					'date'  => '2027-03-03',
+					'taken' => 2,
+					'limit' => 2,
+				),
+			),
+			$r['full']
+		);
+		$this->assertSame( '2027-03-04', $r['earliest'] );
+		$this->assertSame( '2027-03-04', $r['first'][0] );
+	}
+
+	public function test_explain_with_no_limit_lists_nothing_full() {
+		$this->limit_settings();
+		$this->take( 'delivery', '2027-03-03', null, 5 );
+		$r = Rules::explain( 'delivery', 1, $this->check_moment() );
+		$this->assertSame( array(), $r['full'] );
+		$this->assertSame( '2027-03-03', $r['earliest'] );
+	}
+
+	public function test_explain_with_every_date_full_is_no_date_with_no_earliest() {
+		$this->limit_settings( array( 'delivery_limit' => '1' ) );
+		$all = Rules::explain( 'delivery', 1, $this->check_moment() )['dates'];
+		$this->assertNotEmpty( $all );
+		foreach ( Calendar::explain( $this->check_moment(), wp_timezone(), Rules::calendar_rules( 'delivery', 1 ) )['dates'] as $ymd ) {
+			$this->take( 'delivery', $ymd, null, 1 );
+		}
+		$r = Rules::explain( 'delivery', 1, $this->check_moment() );
+		$this->assertSame( 'no_date', $r['status'] );
+		$this->assertNull( $r['earliest'] );
+		$this->assertSame( array(), $r['first'] );
+	}
+
+	public function test_explain_names_a_date_full_by_its_windows_only_when_a_time_is_required() {
+		$this->limit_settings(
+			array(
+				'ask_slot'       => 'required',
+				'delivery_slots' => "09:00-12:00 1\n13:00-16:00 1",
+				'delivery_limit' => null,
+			)
+		);
+		$this->take( 'delivery', '2027-03-03', '09:00-12:00', 1 );
+		$this->take( 'delivery', '2027-03-03', '13:00-16:00', 1 );
+		$r = Rules::explain( 'delivery', 1, $this->check_moment() );
+		$this->assertSame(
+			array(
+				array(
+					'date'  => '2027-03-03',
+					'taken' => 2,
+					'limit' => null,
+				),
+			),
+			$r['full']
+		);
+		$this->assertSame( '2027-03-04', $r['earliest'] );
 	}
 }

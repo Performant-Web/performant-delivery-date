@@ -7,6 +7,9 @@
 
 namespace Performant\DeliveryDate;
 
+use DateTimeImmutable;
+use DateTimeZone;
+
 /**
  * Pure: no WordPress call inside. The option is read and written by the caller; this class only
  * says what the counts become and whether a date or a window is full.
@@ -174,6 +177,54 @@ final class Limits {
 			return false;
 		}
 		return ( $counts[ $choice ][ $ymd ]['slots'][ $slot ] ?? 0 ) >= $limit;
+	}
+
+	/**
+	 * The offered windows on a date that have reached their limit, with the orders taken and the limit (SPEC F11,
+	 * "Check a date"). A window with no limit is never full; when entries give one window twice, the smaller limit applies.
+	 *
+	 * @param array<string,mixed> $counts  The counts.
+	 * @param string              $choice  'delivery' or 'pickup'.
+	 * @param string              $ymd     The date, Y-m-d.
+	 * @param array<int,mixed>    $slots   Stored slot entries for the choice.
+	 * @param string[]            $offered The windows offered on the date.
+	 * @return array<int,array{window:string,taken:int,limit:int}>
+	 */
+	public static function full_windows( array $counts, string $choice, string $ymd, array $slots, array $offered ): array {
+		$day  = (int) ( new DateTimeImmutable( $ymd . ' 12:00:00', new DateTimeZone( 'UTC' ) ) )->format( 'N' );
+		$full = array();
+		foreach ( $offered as $text ) {
+			$limit = self::window_limit( $slots, $day, (string) $text );
+			if ( null !== $limit && self::slot_full( $counts, $choice, $ymd, (string) $text, $limit ) ) {
+				$full[] = array(
+					'window' => (string) $text,
+					'taken'  => (int) ( $counts[ $choice ][ $ymd ]['slots'][ $text ] ?? 0 ),
+					'limit'  => $limit,
+				);
+			}
+		}
+		return $full;
+	}
+
+	/**
+	 * The smallest limit among the entries for one window text that are offered on an ISO weekday; null for none.
+	 *
+	 * @param array<int,mixed> $slots Stored slot entries.
+	 * @param int              $day   ISO weekday, 1 to 7.
+	 * @param string           $text  The window, HH:MM-HH:MM.
+	 */
+	private static function window_limit( array $slots, int $day, string $text ): ?int {
+		$limit = null;
+		foreach ( $slots as $slot ) {
+			if ( ! is_array( $slot ) || empty( $slot['limit'] ) || ! Slots::readable( array( $slot ) ) || Slots::text( $slot ) !== $text ) {
+				continue;
+			}
+			if ( ! empty( $slot['days'] ) && is_array( $slot['days'] ) && ! in_array( $day, $slot['days'], true ) ) {
+				continue;
+			}
+			$limit = null === $limit ? (int) $slot['limit'] : min( $limit, (int) $slot['limit'] );
+		}
+		return $limit;
 	}
 
 	/**
