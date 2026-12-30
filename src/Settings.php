@@ -22,6 +22,7 @@ final class Settings {
 	private const DAY_KEYS    = array( 'delivery_days', 'pickup_days' );
 	private const LEAD_KEYS   = array( 'delivery_lead', 'pickup_lead' );
 	private const TEXT_KEYS   = array( 'label', 'help' );
+	private const LIMIT_KEYS  = array( 'delivery_limit', 'pickup_limit' );
 
 	/**
 	 * The PHP date format for showing dates: the site's, through the perfdd_date_format filter.
@@ -54,6 +55,8 @@ final class Settings {
 			'ask_slot'       => 'off',
 			'delivery_slots' => array(),
 			'pickup_slots'   => array(),
+			'delivery_limit' => null,
+			'pickup_limit'   => null,
 		);
 	}
 
@@ -225,6 +228,14 @@ final class Settings {
 		if ( in_array( $key, self::LEAD_KEYS, true ) ) {
 			$lead = self::whole_number( $raw );
 			return null !== $lead && $lead <= 60 ? $ok( $lead ) : $fail( __( 'Enter a lead time from 0 to 60 business days.', 'performant-delivery-date-for-woocommerce' ) );
+		}
+
+		if ( in_array( $key, self::LIMIT_KEYS, true ) ) {
+			if ( null === $raw || ( is_string( $raw ) && '' === trim( $raw ) ) ) {
+				return $ok( null );
+			}
+			$limit = self::whole_number( $raw );
+			return null !== $limit && $limit >= 1 && $limit <= 9999 ? $ok( $limit ) : $fail( __( 'Enter a whole number from 1 to 9999, or leave it empty.', 'performant-delivery-date-for-woocommerce' ) );
 		}
 
 		if ( in_array( $key, self::TEXT_KEYS, true ) ) {

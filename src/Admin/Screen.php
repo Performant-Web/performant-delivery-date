@@ -498,7 +498,9 @@ final class Screen {
 			$posted = self::$messages['posted'][ $key ] ?? null;
 			$lines  = array();
 			foreach ( (array) $v[ $key ] as $slot ) {
-				$lines[] = Slots::text( $slot ) . ( ! empty( $slot['days'] ) ? ' ' . implode( ',', array_map( static fn( $d ) => ucfirst( self::DAY_ABBR[ (int) $d ] ), $slot['days'] ) ) : '' );
+				$lines[] = Slots::text( $slot )
+					. ( ! empty( $slot['days'] ) ? ' ' . implode( ',', array_map( static fn( $d ) => ucfirst( self::DAY_ABBR[ (int) $d ] ), $slot['days'] ) ) : '' )
+					. ( ! empty( $slot['limit'] ) ? ' ' . (int) $slot['limit'] : '' );
 			}
 			$notes = array();
 			if ( ! $asked ) {
@@ -525,6 +527,7 @@ final class Screen {
 			echo '<h2>' . esc_html( $title ) . '</h2><table class="form-table" role="presentation">';
 			self::row_weekdays( $type . '_days', $v[ $type . '_days' ] );
 			self::row_number( $type . '_lead', __( 'Lead time (business days)', 'performant-delivery-date-for-woocommerce' ), (int) $v[ $type . '_lead' ], 0, 60 );
+			self::row_limit( $type . '_limit', $v[ $type . '_limit' ] );
 			echo '</table>';
 		}
 	}
@@ -710,7 +713,7 @@ final class Screen {
 	private static function row_textarea( string $key, string $label, string $value, string $note ): void {
 		$err     = self::error_for( $key );
 		$control = '<textarea class="large-text" rows="4" id="perfdd-' . esc_attr( $key ) . '" name="perfdd[' . esc_attr( $key ) . ']"' . $err['attrs'] . '>' . esc_textarea( $value ) . '</textarea>';
-		$help    = __( 'One window per line, such as 09:00-12:00 or 09:00-12:00 Mon,Tue. Up to 12.', 'performant-delivery-date-for-woocommerce' );
+		$help    = __( 'One window per line, such as 09:00-12:00 or 09:00-12:00 Mon,Tue. Add a number at the end to limit orders in that window, e.g. 09:00-12:00 Mon,Tue 5. Up to 12.', 'performant-delivery-date-for-woocommerce' );
 		self::row( $key, $label, $control, trim( $help . ' ' . $note ), $err['message'], $err['row'] );
 	}
 
@@ -727,6 +730,19 @@ final class Screen {
 		$err     = self::error_for( $key );
 		$control = '<input type="number" class="small-text" min="' . (int) $min . '" max="' . (int) $max . '" id="perfdd-' . esc_attr( $key ) . '" name="perfdd[' . esc_attr( $key ) . ']" value="' . (int) $value . '"' . $err['attrs'] . ' />';
 		self::row( $key, $label, $control, '', $err['message'], $err['row'] );
+	}
+
+	/**
+	 * The "Orders per date" row: a whole number from 1 to 9999, or empty for no limit (SPEC F11).
+	 *
+	 * @param string $key   Setting key.
+	 * @param mixed  $value Stored limit, or null.
+	 */
+	private static function row_limit( string $key, $value ): void {
+		$err     = self::error_for( $key );
+		$control = '<input type="number" class="small-text" min="1" max="9999" id="perfdd-' . esc_attr( $key ) . '" name="perfdd[' . esc_attr( $key ) . ']" value="' . ( null === $value ? '' : (int) $value ) . '"' . $err['attrs'] . ' />';
+		$help    = __( 'Leave empty for no limit. When a date has this many orders it is no longer offered.', 'performant-delivery-date-for-woocommerce' );
+		self::row( $key, __( 'Orders per date', 'performant-delivery-date-for-woocommerce' ), $control, $help, $err['message'], $err['row'] );
 	}
 
 	/**

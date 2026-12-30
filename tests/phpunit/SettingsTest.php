@@ -193,4 +193,29 @@ class SettingsTest extends WP_UnitTestCase {
 		$this->assertArrayHasKey( 'ask_slot', $errors );
 		$this->assertSame( 'off', Settings::get( 'ask_slot' ) );
 	}
+
+	public function test_limits_default_to_null_and_a_v02_option_reads_null() {
+		$this->assertNull( Settings::get( 'delivery_limit' ) );
+		$this->assertNull( Settings::get( 'pickup_limit' ) );
+		update_option( Settings::OPTION, array( 'ask' => 'both' ) );
+		$this->assertNull( Settings::get( 'delivery_limit' ) );
+		update_option( Settings::OPTION, array( 'delivery_limit' => 0 ) );
+		$this->assertNull( Settings::get( 'delivery_limit' ) );
+	}
+
+	public function test_limits_save_clear_and_refuse_bad_values() {
+		$days = array(
+			'delivery_days' => array( '1' ),
+			'pickup_days'   => array( '1' ),
+		);
+		$this->assertSame( array(), Settings::save( $days + array( 'delivery_limit' => '5' ) ) );
+		$this->assertSame( 5, Settings::get( 'delivery_limit' ) );
+		foreach ( array( '0', '10000', '2.5', '-1', 'abc' ) as $bad ) {
+			$errors = Settings::save( $days + array( 'delivery_limit' => $bad ) );
+			$this->assertSame( 'Enter a whole number from 1 to 9999, or leave it empty.', $errors['delivery_limit'], $bad );
+			$this->assertSame( 5, Settings::get( 'delivery_limit' ), $bad );
+		}
+		$this->assertSame( array(), Settings::save( $days + array( 'delivery_limit' => ' ' ) ) );
+		$this->assertNull( Settings::get( 'delivery_limit' ) );
+	}
 }

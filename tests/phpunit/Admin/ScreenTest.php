@@ -378,4 +378,48 @@ class ScreenTest extends WP_UnitTestCase {
 			'posts' => array( 'no' ),
 		);
 	}
+
+	private function clear_screen_messages(): void {
+		$prop = new \ReflectionProperty( Screen::class, 'messages' );
+		$prop->setAccessible( true );
+		$prop->setValue(
+			null,
+			array(
+				'settings' => array(),
+				'closed'   => array(),
+				'rows'     => null,
+				'posted'   => array(),
+			)
+		);
+	}
+
+	public function test_limits_print_with_labels_and_a_slot_limit_prints_back() {
+		$this->login( 'shop_manager' );
+		$post                             = $this->valid_post();
+		$post['perfdd']['delivery_limit'] = '12';
+		$post['perfdd']['delivery_slots'] = '09:00-12:00 Mon,Sat 5';
+		$this->assertStringContainsString( 'saved=1', $this->submit( $post ) );
+		$this->clear_screen_messages();
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		$this->assertStringContainsString( 'for="perfdd-delivery_limit"', $html );
+		$this->assertStringContainsString( 'for="perfdd-pickup_limit"', $html );
+		$this->assertMatchesRegularExpression( '/id="perfdd-delivery_limit"[^>]*value="12"/', $html );
+		$this->assertMatchesRegularExpression( '/id="perfdd-pickup_limit"[^>]*value=""/', $html );
+		$this->assertStringContainsString( '>09:00-12:00 Mon,Sat 5</textarea>', $html );
+	}
+
+	public function test_a_refused_limit_shows_its_error() {
+		$this->login( 'shop_manager' );
+		$post                           = $this->valid_post();
+		$post['perfdd']['pickup_limit'] = '0';
+		$this->assertStringNotContainsString( 'saved=1', $this->submit( $post ) );
+		$this->clear_screen_messages();
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		$this->assertStringContainsString( 'id="perfdd-err-pickup_limit"', $html );
+		$this->assertStringContainsString( 'Enter a whole number from 1 to 9999', $html );
+	}
 }
