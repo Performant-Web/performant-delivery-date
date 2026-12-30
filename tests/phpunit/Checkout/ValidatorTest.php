@@ -344,6 +344,6 @@ class ValidatorTest extends WP_UnitTestCase {
 		$other->close();
 		$this->assertSame( array( 'ok', 'unchecked' ), array( $v['status'], $v['limit'] ) );
 		$this->assertGreaterThan( 2.5, $took );
-		$this->assertLessThan( 5, $took );
+		$this->assertLessThan( 6, $took ); // One 3 s wait; twice would be 6 s, which give_up() prevents.
 	}
 }
