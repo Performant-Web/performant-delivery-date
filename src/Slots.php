@@ -44,7 +44,7 @@ final class Slots {
 	 * @param string $text      The text, one slot per line.
 	 * @param int[]  $open_days ISO weekdays open for this choice.
 	 * @param string $choice    'delivery' or 'pickup'.
-	 * @return array{slots: array<int,array{from:string,to:string,days:int[]}>, errors: string[]}
+	 * @return array{slots: array<int,array{from:string,to:string,days:int[],limit?:int}>, errors: string[]}
 	 */
 	public static function parse( string $text, array $open_days, string $choice ): array {
 		$slots  = array();
@@ -178,7 +178,7 @@ final class Slots {
 	 * @param string $line      Trimmed line.
 	 * @param int[]  $open_days Open ISO weekdays.
 	 * @param string $choice    'delivery' or 'pickup'.
-	 * @return array{from:string,to:string,days:int[]}|string
+	 * @return array{from:string,to:string,days:int[],limit?:int}|string
 	 */
 	private static function parse_line( string $line, array $open_days, string $choice ) {
 		if ( 1 !== preg_match( '/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})(?:\s+(\S.*))?$/', $line, $m ) ) {
@@ -197,9 +197,18 @@ final class Slots {
 		if ( $start >= $end ) {
 			return 'the start must be before the end.';
 		}
-		$days = array();
-		if ( isset( $m[5] ) ) {
-			foreach ( (array) preg_split( '/\s*,\s*/', trim( $m[5] ) ) as $name ) {
+		$days  = array();
+		$rest  = isset( $m[5] ) ? trim( $m[5] ) : '';
+		$limit = null;
+		if ( 1 === preg_match( '/(?:^|\s)([+-]?\.?\d[\d.]*)$/', $rest, $n ) ) {
+			if ( 1 !== preg_match( '/^\d{1,4}$/', $n[1] ) || (int) $n[1] < 1 ) {
+				return 'use a whole number from 1 to 9999 for the limit.';
+			}
+			$limit = (int) $n[1];
+			$rest  = trim( substr( $rest, 0, -strlen( $n[1] ) ) );
+		}
+		if ( '' !== $rest ) {
+			foreach ( (array) preg_split( '/\s*,\s*/', $rest ) as $name ) {
 				$day = self::DAYS[ strtolower( (string) $name ) ] ?? null;
 				if ( null === $day ) {
 					return sprintf( '"%s" is not a weekday; use Mon to Sun.', $name );
@@ -211,10 +220,14 @@ final class Slots {
 			}
 			sort( $days );
 		}
-		return array(
+		$slot = array(
 			'from' => sprintf( '%02d:%02d', intdiv( $start, 60 ), $start % 60 ),
 			'to'   => sprintf( '%02d:%02d', intdiv( $end, 60 ), $end % 60 ),
 			'days' => $days,
 		);
+		if ( null !== $limit ) {
+			$slot['limit'] = $limit;
+		}
+		return $slot;
 	}
 }

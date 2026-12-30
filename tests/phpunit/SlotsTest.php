@@ -104,6 +104,11 @@ class SlotsTest extends TestCase {
 			'off grid'    => array( '09:10-10:00', 'Line 1: use minutes 00, 15, 30 or 45.' ),
 			'duplicate'   => array( "09:00-12:00 Mon\n\n09:00-12:00 mon", 'Line 3: this time window is already in the list.' ),
 			'closed day'  => array( '09:00-12:00 Sun', 'Line 1: Sunday is closed for delivery.' ),
+			'limit zero'  => array( '09:00-12:00 0', 'Line 1: use a whole number from 1 to 9999 for the limit.' ),
+			'limit big'   => array( '09:00-12:00 10000', 'Line 1: use a whole number from 1 to 9999 for the limit.' ),
+			'limit dec'   => array( '09:00-12:00 Mon 2.5', 'Line 1: use a whole number from 1 to 9999 for the limit.' ),
+			'limit sign'  => array( '09:00-12:00 -1', 'Line 1: use a whole number from 1 to 9999 for the limit.' ),
+			'limit dup'   => array( "09:00-12:00 5\n09:00-12:00 3", 'Line 2: this time window is already in the list.' ),
 			'not a day'   => array( '09:00-12:00 Funday', 'Line 1: "Funday" is not a weekday; use Mon to Sun.' ),
 		);
 	}
@@ -119,6 +124,16 @@ class SlotsTest extends TestCase {
 		$r = Slots::parse( $text, array( 1, 2, 3, 4, 5 ), 'delivery' );
 		$this->assertSame( array( $error ), $r['errors'] );
 		$this->assertSame( array(), $r['slots'] );
+	}
+
+	public function test_the_limit_is_the_last_word_and_optional() {
+		$r = Slots::parse( "09:00-12:00 Mon,Tue 5\n13:00-14:00 7\n15:00-16:00", array( 1, 2, 3, 4, 5 ), 'delivery' );
+		$this->assertSame( array(), $r['errors'] );
+		$this->assertSame( array( 1, 2 ), $r['slots'][0]['days'] );
+		$this->assertSame( 5, $r['slots'][0]['limit'] );
+		$this->assertSame( array(), $r['slots'][1]['days'] );
+		$this->assertSame( 7, $r['slots'][1]['limit'] );
+		$this->assertArrayNotHasKey( 'limit', $r['slots'][2] );
 	}
 
 	public function test_thirteenth_line_is_refused_and_blank_lines_do_not_count() {
