@@ -17,8 +17,9 @@ use WC_Order;
  */
 final class Recorder {
 
-	private const KEEP_DAYS    = 30;
-	private const KEEP_ENTRIES = 100;
+	private const KEEP_DAYS     = 30;
+	private const KEEP_ENTRIES  = 100;
+	private const FREE_STATUSES = array( 'cancelled', 'failed', 'refunded', 'trash' );
 
 	/**
 	 * Hook into both checkouts. Each hook's arguments are WooCommerce's: includes/class-wc-checkout.php (classic: `woocommerce_checkout_create_order( $order, $data )`, `woocommerce_checkout_order_created( $order )`) and src/StoreApi/Utilities/CheckoutTrait.php, src/StoreApi/Routes/V1/Checkout.php (block: `woocommerce_store_api_checkout_update_order_from_request( $order, $request )`, `woocommerce_store_api_checkout_order_processed( $order )`).
@@ -28,6 +29,9 @@ final class Recorder {
 		add_action( 'woocommerce_checkout_order_created', array( self::class, 'note' ), 10, 1 );
 		add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( self::class, 'write_block' ), 10, 1 );
 		add_action( 'woocommerce_store_api_checkout_order_processed', array( self::class, 'note' ), 10, 1 );
+		add_action( 'woocommerce_order_status_changed', array( self::class, 'status_changed' ), 10, 4 );
+		add_action( 'woocommerce_before_trash_order', array( self::class, 'trashing' ), 10, 2 );
+		add_action( 'woocommerce_before_delete_order', array( self::class, 'deleting' ), 10, 2 );
 	}
 
 	/**
@@ -101,6 +105,8 @@ final class Recorder {
 		if ( 'ok' !== ( $verdict['status'] ?? '' ) || empty( $verdict['date'] ) ) {
 			return;
 		}
+		$old_date = (string) $order->get_meta( '_perfdd_date' );
+		$old_slot = (string) $order->get_meta( '_perfdd_slot' );
 		$order->update_meta_data( '_perfdd_date', $verdict['date'] );
 		$order->update_meta_data( '_perfdd_choice', $verdict['choice'] );
 		$order->update_meta_data( '_perfdd_lead_days', (string) $verdict['lead'] );
@@ -111,6 +117,14 @@ final class Recorder {
 		if ( $save ) {
 			$order->save();
 		}
+		// The old place is what this order held before this write, so a draft saved twice takes one place (SPEC F11).
+		Counts::move(
+			(string) $verdict['choice'],
+			'' !== $old_date ? $old_date : null,
+			'' !== $old_slot ? $old_slot : null,
+			(string) $verdict['date'],
+			$slot
+		);
 		/**
 		 * Fires after the date is set on the order.
 		 *
@@ -127,6 +141,58 @@ final class Recorder {
 			 * @param string   $slot  The window, HH:MM-HH:MM.
 			 */
 			do_action( 'perfdd_slot_saved', $order, $slot );
+		}
+	}
+
+	/**
+	 * A status change frees the place of an order that is cancelled, failed or refunded, and takes it again when it leaves those.
+	 *
+	 * @param mixed $order_id The order's ID.
+	 * @param mixed $from     The old status, without wc-.
+	 * @param mixed $to       The new status, without wc-.
+	 * @param mixed $order    The order.
+	 */
+	public static function status_changed( $order_id, $from, $to, $order = null ): void {
+		if ( ! $order instanceof WC_Order || 'trash' === (string) $to ) {
+			return; // Trashing is handled by trashing(), before the status changes.
+		}
+		self::hold( $order, ! in_array( (string) $to, self::FREE_STATUSES, true ), ! in_array( (string) $from, self::FREE_STATUSES, true ) );
+	}
+
+	/**
+	 * A trashed order is not going to be delivered: free its place. Restoring it is a status change out of the trash, which takes it again.
+	 *
+	 * @param mixed $order_id The order's ID.
+	 * @param mixed $order    The order, still in its old status.
+	 */
+	public static function trashing( $order_id, $order = null ): void {
+		if ( $order instanceof WC_Order ) {
+			self::hold( $order, false, ! in_array( $order->get_status(), self::FREE_STATUSES, true ) );
+		}
+	}
+
+	/**
+	 * A permanent delete of an order that still counted frees its place. Trashing and restoring are status changes (to and from trash), so status_changed() handles them.
+	 *
+	 * @param mixed $order_id The order's ID.
+	 * @param mixed $order    The order.
+	 */
+	public static function deleting( $order_id, $order = null ): void {
+		if ( $order instanceof WC_Order ) {
+			self::hold( $order, false, ! in_array( $order->get_status(), self::FREE_STATUSES, true ) );
+		}
+	}
+
+	/**
+	 * Take the order's place when it starts to hold one, free it when it stops.
+	 *
+	 * @param WC_Order $order Order.
+	 * @param bool     $now   Whether it holds a place after the change.
+	 * @param bool     $was   Whether it held one before.
+	 */
+	private static function hold( WC_Order $order, bool $now, bool $was ): void {
+		if ( $now !== $was ) {
+			Counts::place( $order, $now );
 		}
 	}
 

@@ -13,6 +13,8 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
 use Performant\DeliveryDate\Limits;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
+use WC_Order;
+use Throwable;
 
 /**
  * Part of the Order\Recorder component. Every change to the array goes through Limits and
@@ -85,6 +87,53 @@ final class Counts {
 			if ( $took ) {
 				self::unlock();
 			}
+		}
+	}
+
+	/**
+	 * Move an order's place from one date and window to another, with no limit check (an admin edit
+	 * may go over a limit). With no limit set nothing is written. A failed write is dropped: it never
+	 * stops an order save, a status change or an edit.
+	 *
+	 * @param string      $choice   'delivery' or 'pickup'.
+	 * @param string|null $old_ymd  Old date, or null.
+	 * @param string|null $old_slot Old window, or null.
+	 * @param string|null $new_ymd  New date, or null.
+	 * @param string|null $new_slot New window, or null.
+	 */
+	public static function move( string $choice, ?string $old_ymd, ?string $old_slot, ?string $new_ymd, ?string $new_slot ): void {
+		if ( ! Limits::any( Settings::all() ) || ( $old_ymd === $new_ymd && $old_slot === $new_slot ) ) {
+			return;
+		}
+		try {
+			self::change(
+				static function ( array $counts ) use ( $choice, $old_ymd, $old_slot, $new_ymd, $new_slot ): array {
+					return Limits::move( $counts, $choice, $old_ymd, $old_slot, $new_ymd, $new_slot );
+				}
+			);
+		} catch ( Throwable $e ) {
+			unset( $e ); // Counting is best effort.
+		}
+	}
+
+	/**
+	 * Take the order's saved place away (+false) or give it back (+true). An order with no date or choice is ignored.
+	 *
+	 * @param WC_Order $order The order.
+	 * @param bool     $take  True to take a place, false to free it.
+	 */
+	public static function place( WC_Order $order, bool $take ): void {
+		$choice = (string) $order->get_meta( '_perfdd_choice' );
+		$ymd    = (string) $order->get_meta( '_perfdd_date' );
+		$slot   = (string) $order->get_meta( '_perfdd_slot' );
+		if ( ( 'delivery' !== $choice && 'pickup' !== $choice ) || '' === $ymd ) {
+			return;
+		}
+		$slot = '' !== $slot ? $slot : null;
+		if ( $take ) {
+			self::move( $choice, null, null, $ymd, $slot );
+		} else {
+			self::move( $choice, $ymd, $slot, null, null );
 		}
 	}
 

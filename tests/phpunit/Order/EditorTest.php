@@ -7,7 +7,9 @@
 
 namespace Performant\DeliveryDate\Tests\Order;
 
+use Performant\DeliveryDate\Order\Counts;
 use Performant\DeliveryDate\Order\Editor;
+use Performant\DeliveryDate\Settings;
 use WC_Order;
 use WC_Order_Item_Shipping;
 use WP_UnitTestCase;
@@ -38,6 +40,8 @@ class EditorTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
+		remove_all_filters( 'perfdd_now' );
+		\Performant\DeliveryDate\Rules::reset();
 		remove_filter( 'pre_wp_mail', array( $this, 'count_mail' ) );
 		delete_option( 'woocommerce_custom_orders_table_enabled' );
 		delete_option( 'date_format' );
@@ -390,5 +394,81 @@ class EditorTest extends WP_UnitTestCase {
 		$html = (string) ob_get_clean();
 		$this->assertStringContainsString( 'name="perfdd_slot_edit" value="09:00-12:00" placeholder="09:00-12:00"', $html );
 		$this->assertMatchesRegularExpression( '/data-perfdd-note="Your delivery date is now Friday, 5 March 2027, 09:00 to 12:00\./', $html );
+	}
+
+	/**
+	 * The stored delivery count for a date, or null.
+	 *
+	 * @param string      $ymd  The date.
+	 * @param string|null $slot A window, or null for the date.
+	 */
+	private function held( string $ymd, ?string $slot = null ): ?int {
+		$counts = get_option( 'perfdd_counts' );
+		$day    = is_array( $counts ) ? ( $counts['delivery'][ $ymd ] ?? null ) : null;
+		if ( null === $day ) {
+			return null;
+		}
+		return null === $slot ? $day['date'] : ( $day['slots'][ $slot ] ?? null );
+	}
+
+	/**
+	 * An order on 2027-03-05 holding a place, with a limit of 2 and 2027-03-06 already full.
+	 *
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	private function counted( string $hpos ): WC_Order {
+		delete_option( 'perfdd_counts' );
+		add_filter(
+			'perfdd_now',
+			static function () {
+				return new \DateTimeImmutable( '2027-03-02 10:00:00', wp_timezone() );
+			}
+		);
+		\Performant\DeliveryDate\Rules::reset();
+		Settings::save(
+			array(
+				'delivery_days'  => array( 1, 2, 3, 4, 5, 6, 7 ),
+				'delivery_limit' => '2',
+			)
+		);
+		$order = $this->order( $hpos, '2027-03-05' );
+		Counts::place( $order, true );
+		Counts::move( 'delivery', null, null, '2027-03-06', null );
+		Counts::move( 'delivery', null, null, '2027-03-06', null );
+		$this->as_user( 'shop_manager' );
+		return $order;
+	}
+
+	/**
+	 * Both order storages.
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_an_edit_moves_the_place_even_to_a_full_date( string $hpos ) {
+		$order = $this->counted( $hpos );
+		$this->post( $order, '2027-03-06' );
+		$this->assertSame( '2027-03-06', wc_get_order( $order->get_id() )->get_meta( '_perfdd_date' ) );
+		$this->assertSame( 3, $this->held( '2027-03-06' ) );
+		$this->assertNull( $this->held( '2027-03-05' ) );
+	}
+
+	public function test_editing_only_the_window_moves_the_window_count() {
+		$order = $this->counted( 'no' );
+		$this->post( $order, '2027-03-05', true, '09:00-12:00' );
+		$this->assertSame( 1, $this->held( '2027-03-05' ) );
+		$this->assertSame( 1, $this->held( '2027-03-05', '09:00-12:00' ) );
+		$this->post( wc_get_order( $order->get_id() ), '2027-03-05', true, '13:00-17:00' );
+		$this->assertNull( $this->held( '2027-03-05', '09:00-12:00' ) );
+		$this->assertSame( 1, $this->held( '2027-03-05', '13:00-17:00' ) );
+	}
+
+	public function test_editing_a_cancelled_order_changes_no_count() {
+		$order = $this->counted( 'no' );
+		$order->set_status( 'cancelled' );
+		$order->save();
+		$before = get_option( 'perfdd_counts' );
+		$this->post( $order, '2027-03-06' );
+		$this->assertSame( $before, get_option( 'perfdd_counts' ) );
 	}
 }

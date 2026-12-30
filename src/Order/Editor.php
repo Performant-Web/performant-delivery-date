@@ -176,6 +176,10 @@ final class Editor {
 			}
 		}
 		$order->save();
+		if ( null !== ( $date ?? $old ) && ! in_array( $order->get_status(), array( 'cancelled', 'failed', 'refunded' ), true ) ) {
+			$now_slot = self::stored_slot( $order );
+			Counts::move( $choice, $old, '' !== $old_slot ? $old_slot : null, $date ?? $old, '' !== $now_slot ? $now_slot : null );
+		}
 		if ( null !== $date ) {
 			$order->add_order_note( self::note_text( $old, $date, $pickup ) );
 		}
