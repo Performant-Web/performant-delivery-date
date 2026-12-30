@@ -69,6 +69,10 @@ final class Recorder {
 			return;
 		}
 		$verdict = self::verdict();
+		if ( 'unchecked' === ( $verdict['limit'] ?? '' ) ) {
+			$order->add_order_note( __( 'The order limit was not checked because the store was busy.', 'performant-delivery-date-for-woocommerce' ) );
+			self::count( $order, 'lock_busy' );
+		}
 		if ( 'ok' === ( $verdict['status'] ?? '' ) && 'not_loaded' === $verdict['slot_status'] ) {
 			// The date is kept; only the time window is missing, so it gets its own note and counter reason (SPEC F10 Status).
 			$order->add_order_note( __( 'The time field did not load.', 'performant-delivery-date-for-woocommerce' ) );
@@ -125,6 +129,7 @@ final class Recorder {
 			(string) $verdict['date'],
 			$slot
 		);
+		Counts::unlock(); // The place is taken; the lock the Validator kept is no longer needed.
 		/**
 		 * Fires after the date is set on the order.
 		 *
@@ -230,7 +235,7 @@ final class Recorder {
 	/**
 	 * The request's verdict; when the field's check never ran, ask Validator as if the field was missing.
 	 *
-	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}|array{}
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string,limit?:string}|array{}
 	 */
 	private static function verdict(): array {
 		$last = Validator::last();
@@ -248,7 +253,7 @@ final class Recorder {
 	 * Add the order to perfdd_status['missing'], dropping old entries and capping the list.
 	 *
 	 * @param WC_Order $order  The order.
-	 * @param string   $reason no_date or not_loaded.
+	 * @param string   $reason no_date, not_loaded, slot_not_loaded or lock_busy.
 	 */
 	private static function count( WC_Order $order, string $reason ): void {
 		$today  = Rules::now();

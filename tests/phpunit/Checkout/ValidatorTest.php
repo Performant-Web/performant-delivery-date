@@ -7,8 +7,12 @@
 
 namespace Performant\DeliveryDate\Tests\Checkout;
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery -- the lock tests talk to the database directly.
+
 use DateTimeImmutable;
 use Performant\DeliveryDate\Checkout\Validator;
+use Performant\DeliveryDate\Limits;
+use Performant\DeliveryDate\Order\Counts;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
 use WP_UnitTestCase;
@@ -30,6 +34,8 @@ class ValidatorTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
+		Counts::unlock();
+		delete_option( 'perfdd_counts' );
 		remove_all_filters( 'perfdd_now' );
 		update_option( 'timezone_string', '' );
 		Rules::reset();
@@ -259,5 +265,85 @@ class ValidatorTest extends WP_UnitTestCase {
 		}
 		$average = ( microtime( true ) - $start ) / $calls;
 		$this->assertLessThan( 0.002, $average );
+	}
+
+	/**
+	 * Put counts for a delivery date in the stored option.
+	 *
+	 * @param string      $ymd   The date.
+	 * @param string|null $slot  A window, or null.
+	 * @param int         $times How many orders.
+	 */
+	private function take( string $ymd, ?string $slot, int $times ) {
+		$counts = get_option( 'perfdd_counts' );
+		$counts = is_array( $counts ) ? $counts : Limits::empty_counts();
+		update_option( 'perfdd_counts', Limits::add( $counts, 'delivery', $ymd, $slot, $times ), false );
+	}
+
+	private function lock_name(): string {
+		return 'perfdd_' . get_current_blog_id();
+	}
+
+	public function test_a_full_date_is_refused_and_nothing_is_stored() {
+		$this->settings( array( 'delivery_limit' => '2' ) );
+		$this->take( '2027-03-05', null, 2 );
+		$v = $this->run_check( '2027-03-05' );
+		$this->assertSame( array( 'refused', null, 'That date is full. Please choose another.' ), array( $v['status'], $v['date'], $v['message'] ) );
+		$this->assertSame( 'ok', $this->run_check( '2027-03-04' )['status'] );
+		$this->assertSame( 1, $this->free_lock_after( 'ok' ) );
+	}
+
+	private function free_lock_after( string $unused ): int {
+		unset( $unused );
+		Counts::unlock();
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT IS_FREE_LOCK( %s )', $this->lock_name() ) );
+	}
+
+	public function test_a_full_window_is_refused_and_another_passes() {
+		$this->slot_settings( 'optional', array( 'delivery_slots' => "09:00-12:00 1\n13:00-17:00" ) );
+		$this->take( '2027-03-05', '09:00-12:00', 1 );
+		$v = $this->run_slot( '2027-03-05', '09:00-12:00' );
+		$this->assertSame( array( 'refused', null, 'That time is full. Please choose another.' ), array( $v['slot_status'], $v['slot'], $v['message'] ) );
+		$other = $this->run_slot( '2027-03-05', '13:00-17:00' );
+		$this->assertSame( array( 'ok', null ), array( $other['slot_status'], $other['message'] ) );
+	}
+
+	public function test_the_second_check_reads_the_stored_counts_not_the_cache() {
+		$this->settings( array( 'delivery_limit' => '2' ) );
+		$this->take( '2027-03-05', null, 1 );
+		$this->assertNotEmpty( get_option( 'perfdd_counts' ) ); // Warm the cache: it says 1 of 2.
+		$other = Limits::add( Limits::empty_counts(), 'delivery', '2027-03-05', null, 2 );
+		global $wpdb;
+		$wpdb->update( $wpdb->options, array( 'option_value' => maybe_serialize( $other ) ), array( 'option_name' => 'perfdd_counts' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$v = $this->run_check( '2027-03-05' );
+		$this->assertSame( 'That date is full. Please choose another.', $v['message'] );
+		$this->assertSame( 'refused', $v['status'] );
+	}
+
+	public function test_a_passing_check_keeps_the_lock_until_it_is_freed() {
+		$this->settings( array( 'delivery_limit' => '2' ) );
+		$v = $this->run_check( '2027-03-05' );
+		$this->assertSame( 'ok', $v['status'] );
+		$this->assertArrayNotHasKey( 'limit', $v );
+		global $wpdb;
+		$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare( 'SELECT IS_FREE_LOCK( %s )', $this->lock_name() ) ) );
+		Counts::unlock();
+		$this->assertSame( 1, (int) $wpdb->get_var( $wpdb->prepare( 'SELECT IS_FREE_LOCK( %s )', $this->lock_name() ) ) );
+	}
+
+	public function test_a_busy_lock_lets_the_order_through_unchecked() {
+		$this->settings( array( 'delivery_limit' => '2' ) );
+		$this->take( '2027-03-05', null, 2 );
+		$other = new \mysqli( DB_HOST, DB_USER, DB_PASSWORD, DB_NAME ); // phpcs:ignore WordPress.DB.RestrictedClasses
+		$other->query( "SELECT GET_LOCK( '" . $this->lock_name() . "', 0 )" );
+		$start = microtime( true );
+		$v     = $this->run_check( '2027-03-04' );
+		$took  = microtime( true ) - $start;
+		$other->query( "SELECT RELEASE_LOCK( '" . $this->lock_name() . "' )" );
+		$other->close();
+		$this->assertSame( array( 'ok', 'unchecked' ), array( $v['status'], $v['limit'] ) );
+		$this->assertGreaterThan( 2.5, $took );
+		$this->assertLessThan( 5, $took );
 	}
 }

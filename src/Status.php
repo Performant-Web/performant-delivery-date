@@ -115,7 +115,7 @@ final class Status {
 			if ( is_array( $entry ) && isset( $entry['order'], $entry['at'] ) && (string) $entry['at'] >= $oldest ) {
 				$kept[] = array(
 					'order'  => (int) $entry['order'],
-					'reason' => in_array( $entry['reason'] ?? '', array( 'not_loaded', 'slot_not_loaded' ), true ) ? $entry['reason'] : 'no_date',
+					'reason' => in_array( $entry['reason'] ?? '', array( 'not_loaded', 'slot_not_loaded', 'lock_busy' ), true ) ? $entry['reason'] : 'no_date',
 					'at'     => (string) $entry['at'],
 				);
 			}

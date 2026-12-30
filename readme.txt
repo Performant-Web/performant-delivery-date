@@ -120,6 +120,7 @@ This plugin makes no outside requests, has no tracking and sets no cookies. On e
 * Your rules: lead time in business days, a cut-off hour, open weekdays, closed dates and date ranges (optionally every year), and a maximum number of days ahead.
 * The date is checked again when the order is placed. A date that is no longer open is refused and the shopper chooses another.
 * Optional time windows for delivery and pickup, set on the settings screen, one per line. Windows are offered for the chosen date only, not once they have started that day, and are checked again when the order is placed.
+* Order limits: a full date or time is refused when the order is placed, checked again under a lock so two shoppers cannot take the last place. If the store is busy the order goes through and gets a private note.
 * The date and the time window show on the order screen, in a sortable "Delivery date" column of the orders list, on the customer's order page and in WooCommerce's order emails.
 * A shop manager can change the date or the time window on the order screen, to any date. Each change adds a private order note and keeps the shopper's original. "Copy to customer note" fills WooCommerce's note box for you to send; the plugin sends no email.
 * Orders that are Processing or On hold and whose date is now closed or past are flagged "Date no longer open" in the orders list. The plugin's screen lists the first 20. Nothing changes the date.

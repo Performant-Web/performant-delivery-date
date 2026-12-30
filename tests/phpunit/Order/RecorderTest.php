@@ -651,6 +651,37 @@ class RecorderTest extends WP_UnitTestCase {
 		return $order;
 	}
 
+	private function lock_is_free(): bool {
+		global $wpdb;
+		return 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT IS_FREE_LOCK( %s )', 'perfdd_' . get_current_blog_id() ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- the named lock has no WordPress function.
+	}
+
+	public function test_the_lock_is_free_after_a_limited_order_is_written_and_after_a_refusal() {
+		$this->placed( 'no' );
+		$this->assertTrue( $this->lock_is_free() );
+		$this->verdict( '2027-03-05' ); // Date now 1 of 2: passes and holds the lock.
+		$this->assertFalse( $this->lock_is_free() );
+		Recorder::write_classic( wc_create_order() );
+		$this->assertTrue( $this->lock_is_free() );
+		$this->verdict( '2027-03-05' ); // Now 2 of 2: refused, lock freed.
+		$this->assertSame( 'refused', Validator::last()['status'] );
+		$this->assertTrue( $this->lock_is_free() );
+	}
+
+	public function test_a_busy_lock_adds_the_note_and_the_lock_busy_entry() {
+		$this->placed( 'no' );
+		$other = new \mysqli( DB_HOST, DB_USER, DB_PASSWORD, DB_NAME ); // phpcs:ignore WordPress.DB.RestrictedClasses
+		$other->query( "SELECT GET_LOCK( 'perfdd_" . get_current_blog_id() . "', 0 )" );
+		$this->verdict( '2027-03-04' );
+		$order = wc_create_order();
+		Recorder::write_classic( $order );
+		Recorder::note( $order );
+		$other->close();
+		$this->assertContains( 'The order limit was not checked because the store was busy.', $this->notes( $order ) );
+		$this->assertSame( 'lock_busy', \Performant\DeliveryDate\Status::missing_entries()[0]['reason'] );
+		$this->assertSame( 1, $this->held( '2027-03-04' ), 'the place is still taken' );
+	}
+
 	/**
 	 * Both order storages.
 	 *

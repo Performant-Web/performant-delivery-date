@@ -286,4 +286,23 @@ class StatusTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'Shoppers choose a date at checkout.' ), $this->texts() );
 		$this->assertSame( 'green', Status::worst() );
 	}
+
+	public function test_a_lock_busy_entry_is_not_a_missing_date_and_raises_no_notice() {
+		update_option(
+			'perfdd_status',
+			array(
+				'missing' => array(
+					array(
+						'order'  => 7,
+						'reason' => 'lock_busy',
+						'at'     => Rules::now()->format( 'Y-m-d' ),
+					),
+				),
+			),
+			false
+		);
+		$this->assertSame( 0, Status::missing()['count'] );
+		$this->assertSame( 'lock_busy', Status::missing_entries()[0]['reason'] );
+		$this->assertIsArray( \Performant\DeliveryDate\Diagnostics::fields() );
+	}
 }

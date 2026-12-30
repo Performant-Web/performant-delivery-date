@@ -208,7 +208,9 @@ final class Diagnostics {
 			'slot_not_loaded' => 0,
 		);
 		foreach ( Status::missing_entries() as $entry ) {
-			++$counts[ $entry['reason'] ];
+			if ( isset( $counts[ $entry['reason'] ] ) ) {
+				++$counts[ $entry['reason'] ]; // lock_busy has no row until the status issue adds one.
+			}
 		}
 		return array(
 			'Orders without a date, 30 days: no_date'    => (string) $counts['no_date'],
