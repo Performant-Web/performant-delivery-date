@@ -71,7 +71,7 @@ Public facts, from each plugin's wordpress.org listing and the WordPress.org plu
 | Custom label for the field | v0.1 | F1 |
 | Skip the picker for virtual products | v0.1: no date asked when no item needs delivery or pickup | F4 |
 | Skip the picker for featured products | not doing: "featured" is a catalogue label, not a shipping fact | §7 |
-| Limit on deliveries per day | later: it needs counting orders per day safely | §7 |
+| Limit on deliveries per day | **v0.3**: see the v0.3 row below | F11 |
 | Time slots (single and bulk) and blocking slots | later | §7 |
 | Date and time shown on orders | v0.1 (date) | F6 |
 | Editing a date in the admin and notifying the customer | v0.1 for editing (the order keeps a record); the notification is the owner's own order note or WooCommerce's customer note | F7 |
@@ -85,7 +85,7 @@ Public facts, from each plugin's wordpress.org listing and the WordPress.org plu
 | Time slots (single and bulk) | **v0.2**: a list of time windows for delivery and for pickup; one window per line in a text box, so one or many are entered the same way | F9, F10 |
 | Blocking slots | **v0.2**: a window can be limited to some weekdays, so it is not offered on the others | F9 |
 | Time shown on orders | **v0.2**: the window is shown with the date | F10 |
-| Limit on deliveries per day, and per slot | not in v0.2: it needs a counter kept in the database; see the PR's "Decisions for Mike" | §7 |
+| Limit on deliveries per day, and per slot | **v0.3** (decided on issue #142, 2026-12-30): free; an order limit per date and per window, delivery and pickup apart; a full date or window is not offered | F11 |
 
 ## 5. Search keywords
 
@@ -128,7 +128,7 @@ On top of STANDARDS §1. Checked against §4: every plugin in §4 offers dates a
 The plugin does the whole job for one store, and all of it is free: no account, no card, no key.
 
 **Not doing (v1), and why:**
-- **Time slots, and limits on deliveries per day or slot.** Counting orders per slot needs a safe reservation at order time (two shoppers, one last place). It is a separate design; v0.1 asks for a date only.
+- **Time slots, and limits on deliveries per day or slot.** Counting orders per slot needs a safe reservation at order time (two shoppers, one last place). v0.1 asks for a date only; slots are v0.2 and the limits are v0.3 (F11).
 - **Dates per shipping zone, product, category or customer role.** v0.1 has one rule set for delivery and one for pickup, plus the lead time each product may add through a filter (F2).
 - **Pickup locations.** v0.1 has one pickup setting; locations are separate data with their own hours.
 - **Changing the shipping method or hiding the shipping address when pickup is chosen.** Those belong to WooCommerce's own shipping settings.
@@ -147,7 +147,17 @@ The plugin does the whole job for one store, and all of it is free: no account, 
 | The window saved on the order and shown with the date on the order screen, orders list, emails and the customer's order page; editable with a record | **v0.2** |
 | "Check a date" and WP-CLI list the windows for the date | **v0.2** |
 
-**Not in v0.2:** a limit on orders per day or per slot (needs a counter: a new stored thing and a safe reservation); slot prices, slots that depend on the product or zone; anything on the "Not doing (v1)" list above. They stay out of this file until decided.
+**Not in v0.2:** a limit on orders per day or per slot (decided: v0.3, below); slot prices, slots that depend on the product or zone; anything on the "Not doing (v1)" list above. They stay out of this file until decided.
+
+**v0.3 scope** (free, in the same plugin; decided on issue #142 by Mike, 2026-12-30). A limit on orders per date and per time window.
+
+| Capability | In v0.3 |
+| --- | --- |
+| `delivery_limit` and `pickup_limit`: orders per date, empty means no limit; an optional limit per window | **v0.3** |
+| A full date or window is not offered at checkout, and is refused on the server | **v0.3** |
+| The count kept in one option, checked again under a named database lock | **v0.3** |
+
+**Not in v0.3:** limits per product, zone or weekday; a waiting list; slot prices. An admin edit (F7, F10) may go over a limit: the owner can agree an exception.
 
 ## 8. User flows and acceptance criteria
 
@@ -320,10 +330,39 @@ Worked examples W13 to W16 (in `tests/fixtures/calendar.json`, with the lab cloc
 - [ ] Given a window later deleted from the settings, then the old order still shows it and is not flagged.
 - [ ] Given slots off, then the checkout, the order and the screen are as in v0.1 and no `_perfdd_slot` is written.
 
+## 8c. Version 0.3: order limits
+
+v0.3 continues §8 and §8b and changes nothing in F1 to F10. It is done when every v0.3 box is ticked. Words: an order *takes a place* on its date and, when it has one, its window, for its choice (delivery or pickup); a date or window is *full* when its places taken reach its limit.
+
+**F11 Limits, counting and the second check.** Code: `Limits` (pure: the count arithmetic and the full test, tested on its own), `Settings`, `Admin\Screen`, `Checkout\Validator`, `Order\Recorder`, `Calendar`.
+
+| Setting | Stored in `perfdd_settings` | Default | Check |
+| --- | --- | --- | --- |
+| Orders per date, delivery and pickup | `delivery_limit`, `pickup_limit` | empty (no limit) | whole number 1 to 9999, or empty |
+| Orders per window | an optional number after the window on its slot line, e.g. `09:00-12:00 Mon,Tue 5` | none | whole number 1 to 9999 |
+
+The form refuses and keeps the earlier value (as F1) for a limit that is not a whole number in range, and says which field or line.
+
+- *Counting.* The counts are kept in one option `perfdd_counts` (autoload off), keyed by choice, date and window. It holds only dates from today on; older dates are pruned each time it is written, and the option never holds more than 1,830 dates (§6 rule 9). It holds no order or shopper detail. An order takes its place when `Order\Recorder` saves its date; a cancelled, failed or refunded order frees its place (read from the order status; the plugin never changes the status, §6 rule 5). An admin edit of the date or window moves the place and may go over a limit.
+- *Offering.* Classic and block checkout leave a full date out of the offered dates (F2, F3) and a full window out of the windows (F9, F10); no new query on the checkout page (the counts are read once with the settings, §10).
+- *Checking again (F5 continued).* In `Checkout\Validator`, when a limit applies, the count is checked again under a named database lock (`GET_LOCK('perfdd_<blog id>', 3)`, released in the same request, also on failure), so two shoppers cannot both take the last place. A date or window found full is refused with "That date is full. Please choose another." or "That time is full. Please choose another.". If the lock cannot be had in 3 seconds, the limit is not applied to that order, the order goes through and the status header counts it (§6 rule 1: the limit never blocks an order that could be placed otherwise).
+- *Status.* Added to the F8 header as **v0.3** rows: amber, when an order in the last 30 days went through unchecked because the lock was busy (the count); amber, when `perfdd_counts` could not be read and was rebuilt.
+- *Uninstall.* `perfdd_counts` is removed unless "Keep data" is ticked.
+
+- [ ] Given `delivery_limit` 2 and two delivery orders on 2027-03-05, then that date is not offered and a posted 2027-03-05 is refused with "That date is full. Please choose another.".
+- [ ] Given a window limit of 1 taken on a date, then that window is not offered on it, and the other windows and dates are.
+- [ ] Given two shoppers posting the last place at the same moment, then one order is placed and the other refused.
+- [ ] Given a cancelled or refunded order, then its place is free again.
+- [ ] Given the owner edits an order to a full date, then the edit is saved and the count goes over the limit.
+- [ ] Given the lock is busy for 3 seconds, then the order is placed and the status header shows it.
+- [ ] Given a date before today in `perfdd_counts`, then it is gone after the next write.
+- [ ] Given no limit set, then checkout, the order and the screen are as in v0.2 and `perfdd_counts` is never written.
+
 ## 9. Design
 
 - **Components** (13, one job each; CORE components excluded): `Lifecycle` (activation, requirement check, feature declarations, uninstall, privacy text), `Settings` (the settings option, its schema and checks), `ClosedDates` (store, check and expand closed dates), `Calendar` (the count of F2; pure), `Rules` (which choice, which lead time, what a cart needs), `Checkout\Classic` (the classic field and its refresh), `Checkout\Blocks` (the registered block checkout field and the Store API data), `Checkout\Validator` (F5), `Order\Recorder` (F6, saving), `Order\Display` (the order screen line, the orders list column, the emails and customer page), `Order\Editor` (F7's edit and note), `Flagger` (F7's query and list), `Admin\Screen` with `Status`, `Cli` and `Diagnostics` (F8; counted as one admin component, three small classes).
-- **v0.2 component** (added in this version; the 13 above are v0.1): `Slots` (F9's windows: parse, check, and which are offered for a date; pure), the 14th. The v0.2 code otherwise extends `Settings`, `Checkout\*`, `Order\*`, `Status`, `Cli` and `Admin\Screen`, each in the place its own flow names.
+- **v0.2 component** (added in this version; the 13 above are v0.1): `Slots` (F9's windows: parse, check, and which are offered for a date; pure), the 14th.
+- **v0.3 component:** `Limits` (F11's counts and the full test; pure), the 15th. The rest extends `Settings`, `Checkout\Validator`, `Order\Recorder`, `Status` and `Admin\Screen`. The v0.2 code otherwise extends `Settings`, `Checkout\*`, `Order\*`, `Status`, `Cli` and `Admin\Screen`, each in the place its own flow names.
 - **Data:**
 
 | Setting / stored data | Where stored | Default | Removed on uninstall? |
@@ -335,6 +374,7 @@ Worked examples W13 to W16 (in `tests/fixtures/calendar.json`, with the lab cloc
 | Failure counters | option `perfdd_status` (autoload off) | none | yes |
 | Form errors | transient `perfdd_err_<user id>` (60 seconds) | none | yes |
 | **v0.2** Slot lists | inside `perfdd_settings` (`delivery_slots`, `pickup_slots`, `ask_slot`) | none; off | yes, with the settings, unless "Keep data" |
+| **v0.3** Order counts | option `perfdd_counts` (autoload off), pruned for dates before today | none | yes, unless "Keep data" |
 | **v0.2** Order meta `_perfdd_slot`, `_perfdd_original_slot` | the order (HPOS and posts) | none | yes, unless "Keep data": added to the same list as the v0.1 keys |
 
 - **Hooks and REST.** No routes. Filters: `perfdd_now`, `perfdd_item_lead_days`, `perfdd_capability`, `perfdd_date_format`. Action: `perfdd_date_saved( WC_Order $order, string $date, string $choice )`. The field uses WooCommerce's checkout field API and Store API extension data only.
@@ -353,6 +393,7 @@ Worked examples W13 to W16 (in `tests/fixtures/calendar.json`, with the lab cloc
 | `src/Admin/*`, `src/Status.php`, `src/Cli.php`, `src/Diagnostics.php` | F1, F8 | administrator, shop_manager |
 | `src/Lifecycle.php` | §14 | administrator |
 | **v0.2** `src/Slots.php` | F9, F10 | administrator, shop_manager |
+| **v0.3** `src/Limits.php` | F11 | administrator, shop_manager, customer, guest |
 | **v0.2** `src/Checkout/*`, `src/Order/*` (slot parts) | F10 | customer, guest, shop_manager |
 
 ## 10. Performance budget

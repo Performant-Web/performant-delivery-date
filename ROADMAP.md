@@ -8,6 +8,12 @@
 
 ## v0.2: time slots
 
-**After v0.1 in order, but its issues do not wait for a release.** The scope is SPEC §7 "v0.2 scope" and §8b (F9, F10); the parity rows marked **v0.2**. Time slots only: a limit on orders per day or per slot is not in it, pending Mike's decision.
+**After v0.1 in order, but its issues do not wait for a release.** The scope is SPEC §7 "v0.2 scope" and §8b (F9, F10); the parity rows marked **v0.2**. Time slots only: a limit on orders per day or per slot is v0.3 (below).
 
 **Build order for v0.2:** Milestone 5: `Slots`, the slot settings and form errors, "Check a date" and WP-CLI lines, W13 to W16 (F9). Milestone 6: the slot field in classic and block checkout and its server check; §15 questions 6 (F10). Milestone 7: `_perfdd_slot` saved and shown, the editor and its record, the header rows, uninstall and multisite suites, readme and changelog (F10, §14).
+
+## v0.3: order limits
+
+**`priority:3` banked work (factory#1218).** Decided by Mike on issue #142 (2026-12-30). The scope is SPEC §7 "v0.3 scope" and §8c (F11); the parity row "Limit on deliveries per day". Free. The planner files the build issues.
+
+**Build order for v0.3:** Milestone 8: `Limits`, the limit settings and form errors. Milestone 9: the counts in `perfdd_counts`, the offered dates and windows, and the second check under the lock in `Checkout\Validator`. Milestone 10: the header rows, uninstall and multisite suites, readme and changelog.
