@@ -9,6 +9,8 @@ namespace Performant\DeliveryDate\Tests;
 
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Performant\DeliveryDate\Lifecycle;
+use Performant\DeliveryDate\Limits;
+use Performant\DeliveryDate\Order\Counts;
 use Performant\DeliveryDate\Plugin;
 use Performant\DeliveryDate\Requirements;
 use WP_UnitTestCase;
@@ -68,6 +70,23 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertTrue( Lifecycle::ready() );
 		$this->assertFalse( has_action( 'admin_notices', array( Lifecycle::class, 'render_notice' ) ) );
 		$this->assertGreaterThanOrEqual( 1, did_action( 'perfdd_loaded' ) );
+	}
+
+	/**
+	 * Deactivation keeps the order counts and schedules nothing: the counts go only on uninstall (SPEC §14).
+	 */
+	public function test_deactivation_leaves_counts_and_schedules_nothing() {
+		$counts = Limits::empty_counts();
+		update_option( Counts::OPTION, $counts, false );
+
+		do_action( 'deactivate_' . plugin_basename( PERFDD_FILE ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Firing WordPress's own deactivation hook for this plugin.
+
+		$this->assertSame( $counts, get_option( Counts::OPTION ) );
+		$scheduled = array();
+		foreach ( (array) _get_cron_array() as $hooks ) {
+			$scheduled = array_merge( $scheduled, array_keys( $hooks ) );
+		}
+		$this->assertSame( array(), array_values( array_filter( $scheduled, static fn( $hook ) => str_starts_with( $hook, 'perfdd_' ) ) ) );
 	}
 
 	public function test_boot_writes_no_options() {

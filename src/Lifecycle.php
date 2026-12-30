@@ -16,9 +16,9 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
 final class Lifecycle {
 
 	/**
-	 * The options removed on uninstall (SPEC §9).
+	 * The options removed on uninstall (SPEC §9). perfdd_counts is per site, so each site's copy goes with its own "Keep data".
 	 */
-	private const OPTIONS = array( Settings::OPTION, ClosedDates::OPTION, 'perfdd_status' );
+	private const OPTIONS = array( Settings::OPTION, ClosedDates::OPTION, Order\Counts::OPTION, 'perfdd_status' );
 
 	/**
 	 * The order meta keys removed on uninstall (SPEC §9). Private order notes stay: they are the store's history.

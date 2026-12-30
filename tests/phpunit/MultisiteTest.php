@@ -9,6 +9,8 @@ namespace Performant\DeliveryDate\Tests;
 
 use DateTimeImmutable;
 use Performant\DeliveryDate\ClosedDates;
+use Performant\DeliveryDate\Limits;
+use Performant\DeliveryDate\Order\Counts;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
 use Performant\DeliveryDate\Status;
@@ -161,6 +163,54 @@ class MultisiteTest extends WP_UnitTestCase {
 			$this->assertSame( 'grey', Status::worst() );
 			restore_current_blog();
 		}
+	}
+
+	/**
+	 * Each site's perfdd_counts holds only its own places: a place taken on site 2 does not count on site 1.
+	 */
+	public function test_counts_are_kept_per_site() {
+		$site_1 = get_current_blog_id();
+		$site_2 = self::factory()->blog->create();
+		$this->configure_site( $site_1, 'America/Toronto', array() );
+		$this->configure_site( $site_2, 'Asia/Tokyo', array() );
+		switch_to_blog( $site_2 );
+		update_option( Settings::OPTION, array_merge( Settings::all(), array( 'delivery_limit' => 2 ) ), false );
+		Counts::change(
+			static function ( array $counts ): array {
+				return Limits::add( $counts, 'delivery', '2027-03-03', null, 1 );
+			}
+		);
+		restore_current_blog();
+
+		switch_to_blog( $site_1 );
+		$this->assertSame( Limits::empty_counts(), get_option( Counts::OPTION, Limits::empty_counts() ), 'Site 1 has no places.' );
+		restore_current_blog();
+
+		switch_to_blog( $site_2 );
+		$this->assertArrayHasKey( '2027-03-03', Counts::read()['delivery'], 'Site 2 has its own place.' );
+		restore_current_blog();
+	}
+
+	/**
+	 * While another connection holds site 1's lock, site 2 takes its own at once: the lock is per site.
+	 */
+	public function test_a_busy_lock_on_one_site_does_not_delay_another() {
+		$site_1 = get_current_blog_id();
+		$site_2 = self::factory()->blog->create();
+		$other  = new \mysqli( DB_HOST, DB_USER, DB_PASSWORD, DB_NAME ); // phpcs:ignore WordPress.DB.RestrictedClasses.mysql__mysqli
+		$other->query( "SELECT GET_LOCK( 'perfdd_{$site_1}', 0 )" );
+
+		switch_to_blog( $site_2 );
+		$start = microtime( true );
+		$got   = Counts::lock();
+		$took  = microtime( true ) - $start;
+		Counts::unlock();
+		restore_current_blog();
+
+		$other->query( "SELECT RELEASE_LOCK( 'perfdd_{$site_1}' )" );
+		$other->close();
+		$this->assertTrue( $got, 'Site 2 gets its lock while site 1 holds its own.' );
+		$this->assertLessThan( 1.0, $took, 'Site 2 does not wait for site 1.' );
 	}
 
 	/**
