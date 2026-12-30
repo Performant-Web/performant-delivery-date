@@ -180,6 +180,7 @@ final class Screen {
 			</form>
 			<?php self::render_missing(); ?>
 			<?php self::render_slot_missing(); ?>
+			<?php self::render_unchecked(); ?>
 			<?php self::render_flagged(); ?>
 			<?php self::render_check(); ?>
 			<?php Diagnostics::render_section(); ?>
@@ -247,6 +248,24 @@ final class Screen {
 		foreach ( $found['entries'] as $entry ) {
 			echo '<tr><td><a href="' . esc_url( self::edit_url( $entry['order'] ) ) . '">#' . esc_html( (string) $entry['order'] ) . '</a></td><td>'
 				. esc_html( self::show_date( $entry['at'] ) ) . '</td><td>' . esc_html__( 'The time field did not load', 'performant-delivery-date-for-woocommerce' ) . '</td></tr>';
+		}
+		echo '</tbody></table>';
+	}
+
+	/**
+	 * Orders placed without the order limit check because the store was busy; nothing at all when there are none.
+	 */
+	private static function render_unchecked(): void {
+		$found = Status::unchecked();
+		if ( array() === $found['entries'] ) {
+			return;
+		}
+		echo '<h2 id="perfdd-unchecked">' . esc_html__( 'Orders placed without the order limit check', 'performant-delivery-date-for-woocommerce' ) . '</h2>';
+		echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Order', 'performant-delivery-date-for-woocommerce' ) . '</th><th>'
+			. esc_html__( 'Placed', 'performant-delivery-date-for-woocommerce' ) . '</th><th>' . esc_html__( 'Reason', 'performant-delivery-date-for-woocommerce' ) . '</th></tr></thead><tbody>';
+		foreach ( $found['entries'] as $entry ) {
+			echo '<tr><td><a href="' . esc_url( self::edit_url( $entry['order'] ) ) . '">#' . esc_html( (string) $entry['order'] ) . '</a></td><td>'
+				. esc_html( self::show_date( $entry['at'] ) ) . '</td><td>' . esc_html__( 'The store was busy', 'performant-delivery-date-for-woocommerce' ) . '</td></tr>';
 		}
 		echo '</tbody></table>';
 	}

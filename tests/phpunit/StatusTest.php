@@ -137,6 +137,59 @@ class StatusTest extends WP_UnitTestCase {
 		$this->assertSame( 'amber', $lines[1]['colour'] );
 	}
 
+	public function test_orders_placed_unchecked_are_counted_for_30_days() {
+		$this->asking();
+		$this->close( '2027-03-31' );
+		update_option(
+			'perfdd_status',
+			array(
+				'missing' => array(
+					array(
+						'order'  => 1,
+						'reason' => 'lock_busy',
+						'at'     => '2027-02-27',
+					),
+					array(
+						'order'  => 2,
+						'reason' => 'lock_busy',
+						'at'     => '2027-03-01',
+					),
+					array(
+						'order'  => 3,
+						'reason' => 'lock_busy',
+						'at'     => '2027-01-29',
+					),
+				),
+			)
+		);
+		$lines = Status::lines();
+		$this->assertCount( 1, $lines );
+		$this->assertSame( '2 orders in the last 30 days were placed without the order limit check because the store was busy.', $lines[0]['text'] );
+		$this->assertSame( 'amber', $lines[0]['colour'] );
+		$this->assertSame( '#perfdd-unchecked', $lines[0]['link'] );
+		$this->assertSame( array( 2, 1 ), array_column( Status::unchecked()['entries'], 'order' ) );
+		$this->assertSame( 0, Status::missing()['count'] );
+	}
+
+	public function test_a_rebuilt_count_shows_for_30_days() {
+		$this->asking();
+		$this->close( '2027-03-31' );
+		update_option( 'perfdd_status', array( 'counts_rebuilt' => '2027-02-19' ) );
+		$lines = Status::lines();
+		$this->assertCount( 1, $lines );
+		$this->assertSame( 'amber', $lines[0]['colour'] );
+		$this->assertSame(
+			'The order counts could not be read and were rebuilt from the orders on ' . wp_date( Settings::date_format(), strtotime( '2027-02-19 12:00 UTC' ), new \DateTimeZone( 'UTC' ) ) . '.',
+			$lines[0]['text']
+		);
+		update_option( 'perfdd_status', array( 'counts_rebuilt' => '2027-01-29' ) );
+		$this->assertSame( '', Status::rebuilt_on() );
+		$this->assertCount( 1, Status::lines() );
+		$this->assertSame( 'green', Status::lines()[0]['colour'] );
+		delete_option( 'perfdd_status' );
+		$this->assertSame( 'green', Status::lines()[0]['colour'] );
+	}
+
 	public function test_a_flagged_order_is_counted() {
 		if ( ! class_exists( 'WooCommerce' ) ) {
 			$this->markTestSkipped( 'WooCommerce is not active.' );
