@@ -9,6 +9,8 @@ namespace Performant\DeliveryDate\Checkout;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Performant\DeliveryDate\Limits;
+use Performant\DeliveryDate\Order\Counts;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
 use Performant\DeliveryDate\Slots;
@@ -22,7 +24,7 @@ final class Validator {
 	/**
 	 * The verdict kept for this request.
 	 *
-	 * @var array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}|null
+	 * @var array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string,limit?:string}|null
 	 */
 	private static $last = null;
 
@@ -35,17 +37,18 @@ final class Validator {
 	 * @param array<int|string,mixed> $chosen_methods Chosen shipping rate ids.
 	 * @param mixed                   $slot           The raw posted time window.
 	 * @param bool                    $slot_present   Whether the time window field's key was in the request.
-	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string,limit?:string}
 	 */
 	public static function for_request( $posted, bool $present, WC_Cart $cart, array $chosen_methods, $slot = null, bool $slot_present = false ): array {
-		self::$last = self::check( $posted, $present, Rules::for_cart( $cart, $chosen_methods ), $slot, $slot_present );
+		$verdict    = self::check( $posted, $present, Rules::for_cart( $cart, $chosen_methods ), $slot, $slot_present );
+		self::$last = self::under_lock( $verdict );
 		return self::$last;
 	}
 
 	/**
 	 * The verdict kept for this request, or null.
 	 *
-	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}|null
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string,limit?:string}|null
 	 */
 	public static function last(): ?array {
 		return self::$last;
@@ -66,7 +69,7 @@ final class Validator {
 	 * @param array<string,mixed> $cart    The shape Rules::for_cart() returns.
 	 * @param mixed               $slot    The raw posted time window.
 	 * @param bool                $slot_present Whether the time window field's key was in the request.
-	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string,limit?:string}
 	 */
 	public static function check( $posted, bool $present, array $cart, $slot = null, bool $slot_present = false ): array {
 		$choice = (string) $cart['choice'];
@@ -94,6 +97,9 @@ final class Validator {
 			if ( in_array( $date, (array) ( $offered['dates'] ?? array() ), true ) ) {
 				return self::with_slot( $make, $date, $choice, $slot, $slot_present );
 			}
+			if ( in_array( $date, (array) ( $offered['full'] ?? array() ), true ) ) {
+				return $make( 'refused', null, __( 'That date is full. Please choose another.', 'performant-delivery-date-for-woocommerce' ) );
+			}
 			return $make( 'refused', null, __( 'That date is no longer available. Please choose another date.', 'performant-delivery-date-for-woocommerce' ) );
 		}
 
@@ -120,7 +126,7 @@ final class Validator {
 	 * @param string   $choice       'delivery' or 'pickup'.
 	 * @param mixed    $slot         The raw posted time window.
 	 * @param bool     $slot_present Whether the field's key was in the request.
-	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string}
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string,limit?:string}
 	 */
 	private static function with_slot( callable $make, string $date, string $choice, $slot, bool $slot_present ): array {
 		$ask = (string) Settings::get( 'ask_slot' );
@@ -135,6 +141,9 @@ final class Validator {
 
 		if ( null !== $posted && '' !== $posted ) {
 			if ( is_string( $posted ) && in_array( $posted, $offered, true ) ) {
+				if ( ! in_array( $posted, Rules::windows( $choice, $date ), true ) ) {
+					return $make( 'ok', $date, __( 'That time is full. Please choose another.', 'performant-delivery-date-for-woocommerce' ), null, 'refused' );
+				}
 				return $make( 'ok', $date, null, $posted, 'ok' );
 			}
 			return $make( 'ok', $date, __( 'That time is no longer available. Please choose another time.', 'performant-delivery-date-for-woocommerce' ), null, 'refused' );
@@ -149,6 +158,70 @@ final class Validator {
 			return $make( 'ok', $date, __( 'Please choose a time.', 'performant-delivery-date-for-woocommerce' ), null, 'missing' );
 		}
 		return $make( 'ok', $date );
+	}
+
+	/**
+	 * The second check of a limit, under the named lock (SPEC F11 Checking again). A passing verdict keeps the
+	 * lock until Order\Recorder has taken the place; a full date or window frees it. A busy lock lets the order
+	 * through, marked `limit` = `unchecked` (SPEC §6 rule 1).
+	 *
+	 * @param array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string,limit?:string} $verdict What check() returned.
+	 * @return array{status:string,date:?string,choice:string,lead:int,message:?string,slot:?string,slot_status:string,limit?:string}
+	 */
+	private static function under_lock( array $verdict ): array {
+		if ( 'ok' !== $verdict['status'] || empty( $verdict['date'] ) || null !== $verdict['message'] ) {
+			return $verdict;
+		}
+		$choice = (string) $verdict['choice'];
+		$date   = (string) $verdict['date'];
+		$slot   = 'ok' === $verdict['slot_status'] && ! empty( $verdict['slot'] ) ? (string) $verdict['slot'] : null;
+		$limit  = Settings::get( $choice . '_limit' );
+		$limit  = null === $limit ? null : (int) $limit;
+		$these  = null === $slot ? array() : self::window_entries( $choice, $date, $slot );
+		if ( null === $limit && ! array_filter( $these, static fn( $entry ): bool => ! empty( $entry['limit'] ) ) ) {
+			return $verdict;
+		}
+		if ( ! Counts::lock() ) {
+			Counts::give_up();
+			$verdict['limit'] = 'unchecked';
+			return $verdict;
+		}
+		$counts = Counts::fresh();
+		if ( Limits::date_full( $counts, $choice, $date, $limit ) ) {
+			Counts::unlock();
+			$verdict['status']      = 'refused';
+			$verdict['date']        = null;
+			$verdict['message']     = __( 'That date is full. Please choose another.', 'performant-delivery-date-for-woocommerce' );
+			$verdict['slot']        = null;
+			$verdict['slot_status'] = 'none';
+		} elseif ( null !== $slot && ! in_array( $slot, Limits::open_slots( $counts, $choice, $date, $these ), true ) ) {
+			Counts::unlock();
+			$verdict['message']     = __( 'That time is full. Please choose another.', 'performant-delivery-date-for-woocommerce' );
+			$verdict['slot']        = null;
+			$verdict['slot_status'] = 'refused';
+		}
+		return $verdict;
+	}
+
+	/**
+	 * The stored window entries that give this window text on this date.
+	 *
+	 * @param string $choice 'delivery' or 'pickup'.
+	 * @param string $date   Y-m-d.
+	 * @param string $slot   The window, HH:MM-HH:MM.
+	 * @return array<int,array<string,mixed>>
+	 */
+	private static function window_entries( string $choice, string $date, string $slot ): array {
+		$stored = Settings::get( $choice . '_slots' );
+		$day    = (int) ( new DateTimeImmutable( $date . ' 12:00:00', new DateTimeZone( 'UTC' ) ) )->format( 'N' );
+		$found  = array();
+		foreach ( is_array( $stored ) ? $stored : array() as $entry ) {
+			if ( is_array( $entry ) && Slots::readable( array( $entry ) ) && Slots::text( $entry ) === $slot
+				&& ( empty( $entry['days'] ) || ! is_array( $entry['days'] ) || in_array( $day, $entry['days'], true ) ) ) {
+				$found[] = $entry;
+			}
+		}
+		return $found;
 	}
 
 	/**

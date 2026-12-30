@@ -38,6 +38,13 @@ final class Counts {
 	private static $held = false;
 
 	/**
+	 * Whether the lock was busy for this request, so later writes do not wait for it again.
+	 *
+	 * @var bool
+	 */
+	private static $gave_up = false;
+
+	/**
 	 * Hook in: build the counts when the first limit is set, and free the lock at shutdown.
 	 */
 	public static function register(): void {
@@ -144,6 +151,9 @@ final class Counts {
 		if ( self::$held ) {
 			return true;
 		}
+		if ( self::$gave_up ) {
+			return false;
+		}
 		global $wpdb;
 		$got = 1 === (int) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK( %s, %d )', self::lock_name(), self::LOCK_WAIT ) );
 		if ( $got ) {
@@ -153,9 +163,30 @@ final class Counts {
 	}
 
 	/**
+	 * The lock was busy: do not wait for it again in this request (SPEC §6 rule 1).
+	 */
+	public static function give_up(): void {
+		self::$gave_up = true;
+	}
+
+	/**
+	 * The counts read straight from the database, past the object cache. Use under the lock.
+	 *
+	 * @return array<string,mixed>
+	 */
+	public static function fresh(): array {
+		$raw = self::stored();
+		if ( null === $raw ) {
+			return Limits::empty_counts();
+		}
+		return Limits::readable( $raw ) ? $raw : self::rebuild( true );
+	}
+
+	/**
 	 * Free the lock, once, if this request holds it.
 	 */
 	public static function unlock(): void {
+		self::$gave_up = false;
 		if ( ! self::$held ) {
 			return;
 		}
