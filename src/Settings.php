@@ -66,8 +66,8 @@ final class Settings {
 	 * @return array<string,mixed>
 	 */
 	public static function all(): array {
-		// One query for both autoload-off options (SPEC §10); later reads come from the object cache.
-		wp_prime_option_caches( array( self::OPTION, 'perfdd_closed_dates' ) );
+		// One query for the three autoload-off options (SPEC §10); later reads come from the object cache.
+		wp_prime_option_caches( array( self::OPTION, 'perfdd_closed_dates', 'perfdd_counts' ) );
 
 		$settings = self::defaults();
 		$stored   = get_option( self::OPTION, array() );
