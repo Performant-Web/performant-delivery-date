@@ -38,6 +38,8 @@ final class Status {
 			self::missing_line(),
 			self::slot_missing_line(),
 			self::slot_lines(),
+			self::unchecked_line(),
+			self::rebuilt_line(),
 			self::flagged_line()
 		);
 		if ( array() === $lines ) {
@@ -78,6 +80,25 @@ final class Status {
 	 */
 	public static function slot_missing(): array {
 		return self::limited( array( 'slot_not_loaded' ) );
+	}
+
+	/**
+	 * Orders placed without the order limit check because the lock was busy, same shape as missing().
+	 *
+	 * @return array{count:int,entries:list<array{order:int,reason:string,at:string}>}
+	 */
+	public static function unchecked(): array {
+		return self::limited( array( 'lock_busy' ) );
+	}
+
+	/**
+	 * The store date the order counts were last rebuilt after being unreadable, when it is within 30 days; else ''.
+	 */
+	public static function rebuilt_on(): string {
+		$state = get_option( 'perfdd_status', array() );
+		$on    = is_array( $state ) && is_string( $state['counts_rebuilt'] ?? null ) ? $state['counts_rebuilt'] : '';
+		$limit = Rules::now()->modify( '-' . self::DAYS . ' days' )->format( 'Y-m-d' );
+		return 1 === preg_match( '/^\d{4}-\d{2}-\d{2}$/', $on ) && $on >= $limit ? $on : '';
 	}
 
 	/**
@@ -308,6 +329,54 @@ final class Status {
 				),
 				'link'      => '#perfdd-flagged',
 				'link_text' => __( 'See the orders', 'performant-delivery-date-for-woocommerce' ),
+			),
+		);
+	}
+
+	/**
+	 * Amber when orders in the last 30 days went through without the order limit check.
+	 *
+	 * @return list<array<string,string>>
+	 */
+	private static function unchecked_line(): array {
+		$count = self::unchecked()['count'];
+		if ( $count < 1 ) {
+			return array();
+		}
+		return array(
+			array(
+				'colour'    => 'amber',
+				'text'      => sprintf(
+					/* translators: %d: number of orders. */
+					_n( '%d order in the last 30 days was placed without the order limit check because the store was busy.', '%d orders in the last 30 days were placed without the order limit check because the store was busy.', $count, 'performant-delivery-date-for-woocommerce' ),
+					$count
+				),
+				'link'      => '#perfdd-unchecked',
+				'link_text' => __( 'See the orders', 'performant-delivery-date-for-woocommerce' ),
+			),
+		);
+	}
+
+	/**
+	 * Amber for 30 days after the order counts could not be read and were rebuilt.
+	 *
+	 * @return list<array<string,string>>
+	 */
+	private static function rebuilt_line(): array {
+		$on = self::rebuilt_on();
+		if ( '' === $on ) {
+			return array();
+		}
+		$utc  = new \DateTimeZone( 'UTC' );
+		$time = (int) ( new \DateTimeImmutable( $on . ' 12:00:00', $utc ) )->format( 'U' );
+		return array(
+			array(
+				'colour' => 'amber',
+				'text'   => sprintf(
+					/* translators: %s: a date. */
+					__( 'The order counts could not be read and were rebuilt from the orders on %s.', 'performant-delivery-date-for-woocommerce' ),
+					wp_date( Settings::date_format(), $time, $utc )
+				),
 			),
 		);
 	}

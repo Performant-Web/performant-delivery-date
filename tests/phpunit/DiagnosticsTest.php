@@ -62,6 +62,64 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_text_has_the_limit_rows_and_no_order_data(): void {
+		update_option(
+			Settings::OPTION,
+			array(
+				'ask'            => 'both',
+				'delivery_limit' => 8,
+				'delivery_slots' => array(
+					array(
+						'from'  => '09:00',
+						'to'    => '12:00',
+						'days'  => array( 1, 2 ),
+						'limit' => 5,
+					),
+				),
+			)
+		);
+		update_option(
+			'perfdd_counts',
+			array(
+				'v'        => 1,
+				'delivery' => array(
+					'2027-03-05' => array(
+						'date'  => 3,
+						'slots' => array(),
+					),
+				),
+				'pickup'   => array(),
+			)
+		);
+		update_option(
+			'perfdd_status',
+			array(
+				'counts_rebuilt' => Rules::now()->format( 'Y-m-d' ),
+				'missing'        => array(
+					array(
+						'order'  => 98765,
+						'reason' => 'lock_busy',
+						'at'     => Rules::now()->format( 'Y-m-d' ),
+					),
+				),
+			)
+		);
+		$text = Diagnostics::text();
+		$this->assertStringContainsString( 'Setting delivery_limit: 8', $text );
+		$this->assertStringContainsString( 'Setting pickup_limit: none', $text );
+		$this->assertStringContainsString( '09:00-12:00 Mon,Tue 5', $text );
+		$this->assertStringContainsString( 'Order counts (dates): 1', $text );
+		$this->assertStringContainsString( 'Order counts rebuilt: ' . Rules::now()->format( 'Y-m-d' ), $text );
+		$this->assertStringContainsString( 'Orders without the limit check, 30 days: lock_busy: 1', $text );
+		$this->assertStringNotContainsString( '98765', $text );
+		$this->assertStringNotContainsString( '2027-03-05', $text );
+		delete_option( 'perfdd_counts' );
+		delete_option( 'perfdd_status' );
+		$text = Diagnostics::text();
+		$this->assertStringContainsString( 'Order counts (dates): 0', $text );
+		$this->assertStringContainsString( 'Order counts rebuilt: never', $text );
+	}
+
 	public function test_text_has_no_shopper_data(): void {
 		$order = wc_create_order();
 		$order->set_billing_email( 'shopper@example.com' );

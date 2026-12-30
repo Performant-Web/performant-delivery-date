@@ -158,10 +158,12 @@ final class Diagnostics {
 		);
 		$rows  = array();
 		foreach ( Settings::all() as $key => $value ) {
-			if ( is_bool( $value ) ) {
+			if ( null === $value && in_array( $key, array( 'delivery_limit', 'pickup_limit' ), true ) ) {
+				$value = 'none';
+			} elseif ( is_bool( $value ) ) {
 				$value = self::yes_no( $value );
 			} elseif ( is_array( $value ) && in_array( $key, array( 'delivery_slots', 'pickup_slots' ), true ) ) {
-				$value = implode( ', ', array_map( static fn( array $slot ): string => Slots::text( $slot ), $value ) );
+				$value = implode( ', ', array_map( static fn( array $slot ): string => self::slot_text( $slot, $names ), $value ) );
 			} elseif ( is_array( $value ) ) {
 				$value = implode( ', ', array_map( static fn( $d ): string => $names[ $d ] ?? (string) $d, $value ) );
 			}
@@ -175,6 +177,23 @@ final class Diagnostics {
 		$rows['Closed dates (entries)']      = (string) count( $entries );
 		$rows['Closed dates, next 365 days'] = implode( ', ', array_slice( $next, 0, self::MAX_CLOSED ) );
 		return $rows;
+	}
+
+	/**
+	 * A slot with its days and limit: 09:00-12:00 Mon,Tue 5.
+	 *
+	 * @param array<string,mixed> $slot  The slot.
+	 * @param array<int,string>   $names Weekday names by ISO number.
+	 */
+	private static function slot_text( array $slot, array $names ): string {
+		$parts = array( Slots::text( $slot ) );
+		if ( ! empty( $slot['days'] ) && is_array( $slot['days'] ) ) {
+			$parts[] = implode( ',', array_map( static fn( $d ): string => $names[ $d ] ?? (string) $d, $slot['days'] ) );
+		}
+		if ( isset( $slot['limit'] ) ) {
+			$parts[] = (string) (int) $slot['limit'];
+		}
+		return implode( ' ', $parts );
 	}
 
 	/**
@@ -206,17 +225,32 @@ final class Diagnostics {
 			'no_date'         => 0,
 			'not_loaded'      => 0,
 			'slot_not_loaded' => 0,
+			'lock_busy'       => 0,
 		);
 		foreach ( Status::missing_entries() as $entry ) {
 			if ( isset( $counts[ $entry['reason'] ] ) ) {
-				++$counts[ $entry['reason'] ]; // lock_busy has no row until the status issue adds one.
+				++$counts[ $entry['reason'] ];
 			}
 		}
 		return array(
 			'Orders without a date, 30 days: no_date'    => (string) $counts['no_date'],
 			'Orders without a date, 30 days: not_loaded' => (string) $counts['not_loaded'],
 			'Orders without a time, 30 days: slot_not_loaded' => (string) $counts['slot_not_loaded'],
+			'Order counts (dates)'                       => (string) self::count_dates(),
+			'Order counts rebuilt'                       => '' !== Status::rebuilt_on() ? Status::rebuilt_on() : 'never',
+			'Orders without the limit check, 30 days: lock_busy' => (string) $counts['lock_busy'],
 		);
+	}
+
+	/**
+	 * How many dates the stored order counts hold; 0 when there are none or they cannot be read.
+	 */
+	private static function count_dates(): int {
+		$stored = get_option( 'perfdd_counts', array() );
+		if ( ! Limits::readable( $stored ) ) {
+			return 0;
+		}
+		return count( array_unique( array_merge( array_keys( $stored['delivery'] ), array_keys( $stored['pickup'] ) ) ) );
 	}
 
 	/**

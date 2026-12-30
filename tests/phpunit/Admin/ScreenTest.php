@@ -325,6 +325,35 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'No date was available', $html );
 	}
 
+	public function test_unchecked_orders_are_listed_newest_first_at_most_20() {
+		add_filter( 'perfdd_now', static fn() => new \DateTimeImmutable( '2027-03-01 10:00', wp_timezone() ) );
+		\Performant\DeliveryDate\Rules::reset();
+		$this->login( 'administrator' );
+		$list = array();
+		for ( $i = 1; $i <= 25; $i++ ) {
+			$list[] = array(
+				'order'  => 100 + $i,
+				'reason' => 'lock_busy',
+				'at'     => '2027-02-27',
+			);
+		}
+		update_option( 'perfdd_status', array( 'missing' => $list ) );
+		ob_start();
+		Screen::render();
+		$html = ob_get_clean();
+		delete_option( 'perfdd_status' );
+		remove_all_filters( 'perfdd_now' );
+		\Performant\DeliveryDate\Rules::reset();
+		$this->assertStringContainsString( 'id="perfdd-unchecked"', $html );
+		$part = substr( $html, (int) strpos( $html, 'id="perfdd-unchecked"' ) );
+		$this->assertSame( 20, substr_count( substr( $part, 0, (int) strpos( $part, '</table>' ) ), '<tr><td>' ) );
+		$this->assertStringContainsString( '#125</a>', $part );
+		$this->assertStringContainsString( '#106</a>', $part );
+		$this->assertStringNotContainsString( '#105</a>', $part );
+		$this->assertLessThan( strpos( $part, '#124' ), strpos( $part, '#125' ) );
+		$this->assertStringContainsString( 'post=125', $part );
+	}
+
 	/**
 	 * Both order storages.
 	 *
