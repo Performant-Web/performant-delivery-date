@@ -11,6 +11,7 @@ use DateTimeImmutable;
 use Performant\DeliveryDate\Limits;
 use PHPUnit\Framework\TestCase;
 
+// phpcs:disable WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound -- the counts shapes are written on one line so each case reads as one value.
 /**
  * Covers Limits without WordPress loaded.
  */
