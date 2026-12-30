@@ -1,4 +1,5 @@
 === Performant Delivery Date for WooCommerce ===
+Contributors: performantweb
 Tags: delivery date, pickup date, local pickup, checkout, woocommerce
 Requires at least: 6.8
 Tested up to: 7.2
