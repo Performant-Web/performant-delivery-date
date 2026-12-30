@@ -9,6 +9,7 @@ namespace Performant\DeliveryDate\Tests;
 
 use Performant\DeliveryDate\ClosedDates;
 use Performant\DeliveryDate\Cli;
+use Performant\DeliveryDate\Limits;
 use Performant\DeliveryDate\Settings;
 use WP_UnitTestCase;
 
@@ -175,5 +176,72 @@ class CliTest extends WP_UnitTestCase {
 		);
 		$r = Cli::lines( $this->args( '0', '2027-03-01 10:00' ) );
 		$this->assertStringNotContainsString( 'Time windows', implode( "\n", $r['lines'] ) );
+	}
+
+	/**
+	 * Count orders on a delivery date, or a window of it.
+	 *
+	 * @param string      $ymd   The date.
+	 * @param string|null $slot  The window, or null for the date.
+	 * @param int         $times How many orders.
+	 */
+	private function take_delivery( string $ymd, ?string $slot, int $times ): void {
+		$counts = (array) get_option( 'perfdd_counts', Limits::empty_counts() );
+		for ( $i = 0; $i < $times; $i++ ) {
+			$counts = Limits::add( $counts, 'delivery', $ymd, $slot, 1 );
+		}
+		update_option( 'perfdd_counts', $counts, false );
+	}
+
+	public function test_full_date_and_full_window_are_named_and_counts_are_unchanged() {
+		update_option(
+			Settings::OPTION,
+			array(
+				'ask_slot'       => 'optional',
+				'delivery_limit' => '2',
+				'delivery_slots' => array(
+					array(
+						'from'  => '09:00',
+						'to'    => '12:00',
+						'days'  => array(),
+						'limit' => '1',
+					),
+				),
+			)
+		);
+		$this->take_delivery( '2027-03-01', null, 2 );
+		$this->take_delivery( '2027-03-01', '09:00-12:00', 0 );
+		$counts = get_option( 'perfdd_counts' );
+		$r      = Cli::lines( $this->args( '0', '2027-03-01 08:00' ) );
+		$this->assertTrue( $r['ok'] );
+		$this->assertContains( 'Full: ' . $this->day( '2027-03-01' ) . ' (2 of 2 orders)', $r['lines'] );
+		$this->assertContains( 'Earliest date: ' . $this->day( '2027-03-02' ), $r['lines'] );
+		$this->assertSame( $counts, get_option( 'perfdd_counts' ), 'Check a date must not change the counts.' );
+	}
+
+	public function test_full_window_reads_is_full_on_the_earliest_date() {
+		update_option(
+			Settings::OPTION,
+			array(
+				'ask_slot'       => 'optional',
+				'delivery_slots' => array(
+					array(
+						'from'  => '09:00',
+						'to'    => '12:00',
+						'days'  => array(),
+						'limit' => '1',
+					),
+					array(
+						'from' => '13:00',
+						'to'   => '16:00',
+						'days' => array(),
+					),
+				),
+			)
+		);
+		$this->take_delivery( '2027-03-01', '09:00-12:00', 1 );
+		$r = Cli::lines( $this->args( '0', '2027-03-01 08:00' ) );
+		$this->assertContains( 'Time windows on ' . $this->day( '2027-03-01' ) . ': 13:00-16:00', $r['lines'] );
+		$this->assertContains( '09:00-12:00 is full (1 of 1 orders)', $r['lines'] );
 	}
 }

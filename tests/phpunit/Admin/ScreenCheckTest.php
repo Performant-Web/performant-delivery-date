@@ -9,6 +9,7 @@ namespace Performant\DeliveryDate\Tests\Admin;
 
 use Performant\DeliveryDate\Admin\Screen;
 use Performant\DeliveryDate\ClosedDates;
+use Performant\DeliveryDate\Limits;
 use Performant\DeliveryDate\Settings;
 use WP_UnitTestCase;
 
@@ -179,5 +180,66 @@ class ScreenCheckTest extends WP_UnitTestCase {
 			)
 		);
 		$this->assertStringNotContainsString( 'Time windows on', $this->check_delivery_on_monday_morning() );
+	}
+
+	/**
+	 * Count orders on a delivery date, or a window of it.
+	 *
+	 * @param string      $ymd   The date.
+	 * @param string|null $slot  The window, or null for the date.
+	 * @param int         $times How many orders.
+	 */
+	private function take_delivery( string $ymd, ?string $slot, int $times ): void {
+		$counts = (array) get_option( 'perfdd_counts', Limits::empty_counts() );
+		for ( $i = 0; $i < $times; $i++ ) {
+			$counts = Limits::add( $counts, 'delivery', $ymd, $slot, 1 );
+		}
+		update_option( 'perfdd_counts', $counts, false );
+	}
+
+	/** Check delivery at lead 0 on Monday 2027-03-01 at 08:00, before the windows start. */
+	private function check_early_monday(): string {
+		return $this->section(
+			array(
+				'perfdd_check' => '1',
+				'choice'       => 'delivery',
+				'lead'         => '0',
+				'at'           => '2027-03-01T08:00',
+			)
+		);
+	}
+
+	public function test_full_date_is_named_full_and_left_out() {
+		update_option( Settings::OPTION, array( 'delivery_limit' => '2' ) );
+		$this->take_delivery( '2027-03-01', null, 2 );
+		$out = $this->check_early_monday();
+		$this->assertStringContainsString( 'Full: Monday, 2027-03-01 (2 of 2 orders)', $out );
+		$this->assertStringContainsString( 'Earliest date: Tuesday, 2027-03-02', $out );
+	}
+
+	public function test_full_window_is_named_and_left_out_of_the_offered_windows() {
+		update_option(
+			Settings::OPTION,
+			array(
+				'ask_slot'       => 'optional',
+				'delivery_slots' => array(
+					array(
+						'from'  => '09:00',
+						'to'    => '12:00',
+						'days'  => array(),
+						'limit' => '1',
+					),
+					array(
+						'from' => '13:00',
+						'to'   => '16:00',
+						'days' => array(),
+					),
+				),
+			)
+		);
+		$this->take_delivery( '2027-03-01', '09:00-12:00', 1 );
+		$out = $this->check_early_monday();
+		$this->assertStringContainsString( 'Time windows on Monday, 2027-03-01: 13:00-16:00', $out );
+		$this->assertStringContainsString( '09:00-12:00 is full (1 of 1 orders)', $out );
 	}
 }

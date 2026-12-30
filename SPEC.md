@@ -269,7 +269,7 @@ A cart needs a choice when at least one item `needs_shipping()` or the chosen me
 
 **F8 Our screen, status and tools.** Code: `Admin\Screen`, `Status`, `Cli`, `Diagnostics`.
 
-Menu WooCommerce → Delivery Date (one submenu). The screen has the settings form (F1), "Check a date" (pick a choice, a lead time and a moment, and see the earliest date, the next five offered dates and why: the cut-off, the closed days it passed), the flagged orders (F7) and "Copy diagnostics". The status header (CORE C3):
+Menu WooCommerce → Delivery Date (one submenu). The screen has the settings form (F1), "Check a date" (pick a choice, a lead time and a moment, and see the earliest date, the next five offered dates and why: the cut-off, the closed days it passed; a full date or window is left out and listed as full, F11), the flagged orders (F7) and "Copy diagnostics". The status header (CORE C3):
 
 | Colour | When | Text |
 | --- | --- | --- |

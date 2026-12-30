@@ -114,6 +114,9 @@ This plugin makes no outside requests, has no tracking and sets no cookies. On e
 
 == Changelog ==
 
+= 0.3.0 (unreleased) =
+* "Check a date" and the WP-CLI check leave full dates and full time windows out of the dates and windows they say are offered, and list them as full, with the orders taken and the limit.
+
 = 0.1.0 =
 * First release.
 * Ask shoppers for a delivery or pickup date at checkout, in the classic and block checkout. Choose delivery, pickup or both.

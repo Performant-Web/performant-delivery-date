@@ -210,22 +210,16 @@ final class Rules {
 	 */
 	private static function without_full( array $offered, string $choice ): array {
 		$offered['full'] = array();
-		$limit           = Settings::get( $choice . '_limit' );
-		$limit           = null === $limit ? null : (int) $limit;
-		$required_slots  = 'required' === Settings::get( 'ask_slot' ) && self::window_limits_set( (array) Settings::get( $choice . '_slots' ) );
+		$limit           = self::date_limit( $choice );
+		$required_slots  = self::slots_required( $choice );
 		if ( null === $limit && ! $required_slots ) {
 			return $offered;
 		}
 		$counts = Counts::read();
 		$open   = array();
 		foreach ( (array) $offered['dates'] as $ymd ) {
-			$ymd  = (string) $ymd;
-			$full = Limits::date_full( $counts, $choice, $ymd, $limit );
-			if ( ! $full && $required_slots ) {
-				$all  = self::all_windows( $choice, $ymd );
-				$full = array() !== $all && array() === self::windows( $choice, $ymd );
-			}
-			if ( $full ) {
+			$ymd = (string) $ymd;
+			if ( self::is_full( $counts, $choice, $ymd, $limit, $required_slots ) ) {
 				$offered['full'][] = $ymd;
 			} else {
 				$open[] = $ymd;
@@ -234,6 +228,106 @@ final class Rules {
 		$offered['dates']  = $open;
 		$offered['status'] = array() === $open ? 'no_date' : 'ok';
 		return $offered;
+	}
+
+	/**
+	 * Whether a date is full: its order limit is reached, or, when a time is required, every window on it is full.
+	 *
+	 * @param array<string,mixed> $counts         The counts.
+	 * @param string              $choice         'delivery' or 'pickup'.
+	 * @param string              $ymd            The date, Y-m-d.
+	 * @param int|null            $limit          The date limit, or null for none.
+	 * @param bool                $required_slots Whether a time window is required and has limits.
+	 */
+	private static function is_full( array $counts, string $choice, string $ymd, ?int $limit, bool $required_slots ): bool {
+		if ( Limits::date_full( $counts, $choice, $ymd, $limit ) ) {
+			return true;
+		}
+		if ( ! $required_slots ) {
+			return false;
+		}
+		$all = self::all_windows( $choice, $ymd );
+		return array() !== $all && array() === self::windows( $choice, $ymd );
+	}
+
+	/** The most full dates "Check a date" lists (as Calendar::SKIPPED_LIMIT for the closed ones). */
+	private const FULL_LIMIT = 60;
+
+	/**
+	 * What "Check a date" says for a choice, lead and moment: Calendar::explain() with the full dates left out
+	 * (SPEC F8, F11). 'dates', 'first' and 'earliest' hold open dates only, and 'full' lists, in date order, the
+	 * full dates passed before the fifth open date: date, taken, and the date limit (null when the date is full
+	 * only because all its windows are). Records nothing.
+	 *
+	 * @param string            $choice The choice, 'delivery' or 'pickup'.
+	 * @param int               $lead   The lead time in business days.
+	 * @param DateTimeImmutable $moment The moment checked, in store time.
+	 * @return array<string,mixed>
+	 */
+	public static function explain( string $choice, int $lead, DateTimeImmutable $moment ): array {
+		$result   = Calendar::explain( $moment, wp_timezone(), self::calendar_rules( $choice, $lead ) );
+		$limit    = self::date_limit( $choice );
+		$required = self::slots_required( $choice );
+		$counts   = Counts::read();
+		$dates    = array();
+		$full     = array();
+		foreach ( (array) $result['dates'] as $ymd ) {
+			$ymd = (string) $ymd;
+			if ( ! self::is_full( $counts, $choice, $ymd, $limit, $required ) ) {
+				$dates[] = $ymd;
+				if ( 5 === count( $dates ) ) {
+					break;
+				}
+				continue;
+			}
+			if ( count( $full ) < self::FULL_LIMIT ) {
+				$by_date = Limits::date_full( $counts, $choice, $ymd, $limit );
+				$full[]  = array(
+					'date'  => $ymd,
+					'taken' => (int) ( $counts[ $choice ][ $ymd ]['date'] ?? 0 ),
+					'limit' => $by_date ? $limit : null,
+				);
+			}
+		}
+		$result['dates']    = $dates;
+		$result['first']    = $dates;
+		$result['earliest'] = $dates[0] ?? null;
+		$result['status']   = array() === $dates ? 'no_date' : 'ok';
+		$result['full']     = $full;
+		return $result;
+	}
+
+	/**
+	 * The windows on a date that are full, of those offered on it at the moment checked (SPEC F11, "Check a date").
+	 *
+	 * @param string   $choice  'delivery' or 'pickup'.
+	 * @param string   $ymd     The date, Y-m-d.
+	 * @param string[] $offered The windows offered on the date.
+	 * @return array<int,array{window:string,taken:int,limit:int}>
+	 */
+	public static function full_windows( string $choice, string $ymd, array $offered ): array {
+		$stored = Settings::get( $choice . '_slots' );
+		return Limits::full_windows( Counts::read(), $choice, $ymd, is_array( $stored ) ? $stored : array(), $offered );
+	}
+
+	/**
+	 * The order limit per date for a choice.
+	 *
+	 * @param string $choice 'delivery' or 'pickup'.
+	 * @return int|null Null for no limit.
+	 */
+	private static function date_limit( string $choice ): ?int {
+		$limit = Settings::get( $choice . '_limit' );
+		return null === $limit ? null : (int) $limit;
+	}
+
+	/**
+	 * Whether a time window is required and some window has a limit.
+	 *
+	 * @param string $choice 'delivery' or 'pickup'.
+	 */
+	private static function slots_required( string $choice ): bool {
+		return 'required' === Settings::get( 'ask_slot' ) && self::window_limits_set( (array) Settings::get( $choice . '_slots' ) );
 	}
 
 	/**
