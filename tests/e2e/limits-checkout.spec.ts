@@ -254,11 +254,12 @@ test.describe( 'order limits at checkout', () => {
 		await useLimits( page, '', '09:00-12:00 1\n14:00-16:00' );
 		wpCli( `option update woocommerce_checkout_page_id ${ block!.id }` );
 
-		// One order takes the 09:00-12:00 window's only place on the first offered date.
+		// One order takes the 09:00-12:00 window's only place on an offered date. Not the classic flow's date:
+		// that one must hold only its own order, for the cancel flow.
 		const first = await guestContext( browser );
 		const cart = new StoreCart( first );
 		await cart.fill( productId );
-		const [ date ] = await cart.dates();
+		const date = ( await cart.dates() ).find( ( d ) => d !== firstDate ) ?? '';
 		expect( date ).toMatch( /^\d{4}-\d{2}-\d{2}$/ );
 		const taken = await cart.checkout( `${ EMAIL_TAG }-3@example.com`, { 'perfdd/date': date, 'perfdd/slot': '09:00-12:00' } );
 		expect( taken.status, JSON.stringify( taken.body ) ).toBe( 200 );
