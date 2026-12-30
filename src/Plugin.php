@@ -52,6 +52,7 @@ final class Plugin {
 		// Blocks checks for WooCommerce's field API when it registers, since WooCommerce may load it after us.
 		Checkout\Blocks::register();
 		Order\Recorder::register();
+		Order\Counts::register();
 		Order\Display::register();
 
 		/**
