@@ -149,6 +149,19 @@ class CountsTest extends WP_UnitTestCase {
 		remove_action( 'update_option_perfdd_settings', array( Counts::class, 'settings_saved' ), 10 );
 	}
 
+	public function test_shutdown_frees_the_lock_when_no_order_is_created() {
+		Counts::register();
+		$this->assertTrue( Counts::lock() );
+		// Run only our shutdown callback: firing the real shutdown action also runs core's output-buffer teardown.
+		$this->assertIsInt( has_action( 'shutdown', array( Counts::class, 'unlock' ) ) );
+		call_user_func( array( Counts::class, 'unlock' ) );
+		global $wpdb;
+		$this->assertSame( '1', (string) $wpdb->get_var( $wpdb->prepare( 'SELECT IS_FREE_LOCK( %s )', 'perfdd_' . get_current_blog_id() ) ) );
+		remove_action( 'shutdown', array( Counts::class, 'unlock' ) );
+		remove_action( 'update_option_perfdd_settings', array( Counts::class, 'settings_saved' ), 10 );
+		remove_action( 'add_option_perfdd_settings', array( Counts::class, 'settings_added' ), 10 );
+	}
+
 	public function test_the_lock_times_out_while_another_connection_holds_it_and_frees_on_unlock() {
 		global $wpdb;
 		$name  = 'perfdd_' . get_current_blog_id();
