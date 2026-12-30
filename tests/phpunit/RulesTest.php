@@ -8,6 +8,7 @@
 namespace Performant\DeliveryDate\Tests;
 
 use DateTimeImmutable;
+use Performant\DeliveryDate\Limits;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
 use WP_UnitTestCase;
@@ -166,5 +167,115 @@ class RulesTest extends WP_UnitTestCase {
 		Rules::for_cart( WC()->cart, array( 'flat_rate:1' ) );
 		Rules::for_cart( WC()->cart, array( 'flat_rate:1' ) );
 		$this->assertSame( 1, $calls );
+	}
+
+	/**
+	 * Delivery and pickup open Monday to Saturday on the lab clock (Tuesday 2027-03-02, 10:00 UTC).
+	 *
+	 * @param array<string,mixed> $extra Settings to override.
+	 */
+	private function limit_settings( array $extra = array() ) {
+		update_option( 'timezone_string', 'UTC' );
+		add_filter(
+			'perfdd_now',
+			static function () {
+				return new DateTimeImmutable( '2027-03-02 10:00:00', wp_timezone() );
+			}
+		);
+		Settings::save(
+			array_merge(
+				array(
+					'ask'           => 'both',
+					'delivery_days' => array( 1, 2, 3, 4, 5, 6 ),
+					'pickup_days'   => array( 1, 2, 3, 4, 5, 6 ),
+					'delivery_lead' => '1',
+					'pickup_lead'   => '1',
+					'max_days'      => '14',
+				),
+				$extra
+			)
+		);
+		Rules::reset();
+	}
+
+	/**
+	 * Store counts for a date.
+	 *
+	 * @param string      $choice 'delivery' or 'pickup'.
+	 * @param string      $ymd    The date.
+	 * @param string|null $slot   The window.
+	 * @param int         $times  How many orders.
+	 */
+	private function take( string $choice, string $ymd, ?string $slot, int $times ) {
+		$counts = (array) get_option( 'perfdd_counts', Limits::empty_counts() );
+		for ( $i = 0; $i < $times; $i++ ) {
+			$counts = Limits::add( $counts, $choice, $ymd, $slot, 1 );
+		}
+		update_option( 'perfdd_counts', $counts, false );
+	}
+
+	public function test_a_full_date_moves_to_full_and_pickup_is_unaffected() {
+		$this->need_woo();
+		$this->limit_settings( array( 'delivery_limit' => '2' ) );
+		$this->take( 'delivery', '2027-03-05', null, 2 );
+		$this->take( 'pickup', '2027-03-05', null, 2 );
+		WC()->cart->add_to_cart( $this->product()->get_id() );
+
+		$delivery = Rules::for_cart( WC()->cart, array( 'flat_rate:1' ) )['offered'];
+		$this->assertNotContains( '2027-03-05', $delivery['dates'] );
+		$this->assertSame( array( '2027-03-05' ), $delivery['full'] );
+		$this->assertContains( '2027-03-04', $delivery['dates'] );
+
+		$pickup = Rules::for_cart( WC()->cart, array( 'local_pickup:2' ) )['offered'];
+		$this->assertContains( '2027-03-05', $pickup['dates'] );
+		$this->assertSame( array(), $pickup['full'] );
+	}
+
+	public function test_every_date_full_gives_no_date() {
+		$this->need_woo();
+		$this->limit_settings( array( 'delivery_limit' => '1' ) );
+		$all = Rules::for_cart( WC()->cart, array( 'flat_rate:1' ) );
+		WC()->cart->add_to_cart( $this->product()->get_id() );
+		$dates = Rules::for_cart( WC()->cart, array( 'flat_rate:1' ) )['offered']['dates'];
+		foreach ( $dates as $ymd ) {
+			$this->take( 'delivery', $ymd, null, 1 );
+		}
+		$offered = Rules::for_cart( WC()->cart, array( 'flat_rate:1' ) )['offered'];
+		$this->assertSame( 'no_date', $offered['status'] );
+		$this->assertSame( array(), $offered['dates'] );
+		$this->assertSame( $dates, $offered['full'] );
+	}
+
+	public function test_a_full_window_is_left_out_on_its_date_only() {
+		$this->need_woo();
+		$this->limit_settings(
+			array(
+				'ask_slot'       => 'optional',
+				'delivery_slots' => "09:00-12:00 1\n13:00-16:00",
+			)
+		);
+		$this->take( 'delivery', '2027-03-05', '09:00-12:00', 1 );
+		$this->assertSame( array( '13:00-16:00' ), Rules::windows( 'delivery', '2027-03-05' ) );
+		$this->assertSame( array( '09:00-12:00', '13:00-16:00' ), Rules::windows( 'delivery', '2027-03-04' ) );
+	}
+
+	public function test_date_with_every_window_full_is_full_only_when_a_time_is_required() {
+		$this->need_woo();
+		$this->limit_settings(
+			array(
+				'ask_slot'       => 'required',
+				'delivery_slots' => '09:00-12:00 1',
+			)
+		);
+		$this->take( 'delivery', '2027-03-05', '09:00-12:00', 1 );
+		WC()->cart->add_to_cart( $this->product()->get_id() );
+		$offered = Rules::for_cart( WC()->cart, array( 'flat_rate:1' ) )['offered'];
+		$this->assertSame( array( '2027-03-05' ), $offered['full'] );
+		$this->assertNotContains( '2027-03-05', $offered['dates'] );
+
+		$this->limit_settings( array( 'ask_slot' => 'optional' ) );
+		$offered = Rules::for_cart( WC()->cart, array( 'flat_rate:1' ) )['offered'];
+		$this->assertContains( '2027-03-05', $offered['dates'] );
+		$this->assertSame( array(), $offered['full'] );
 	}
 }

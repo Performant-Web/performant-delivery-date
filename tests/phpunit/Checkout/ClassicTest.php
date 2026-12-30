@@ -10,6 +10,7 @@ namespace Performant\DeliveryDate\Tests\Checkout;
 use DateTimeImmutable;
 use Performant\DeliveryDate\Checkout\Classic;
 use Performant\DeliveryDate\Checkout\Validator;
+use Performant\DeliveryDate\Limits;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
 use WP_Error;
@@ -370,6 +371,61 @@ class ClassicTest extends WP_UnitTestCase {
 				)
 			)
 		);
+	}
+
+	private function take( string $ymd, ?string $slot, int $times ) {
+		$counts = (array) get_option( 'perfdd_counts', Limits::empty_counts() );
+		for ( $i = 0; $i < $times; $i++ ) {
+			$counts = Limits::add( $counts, 'delivery', $ymd, $slot, 1 );
+		}
+		update_option( 'perfdd_counts', $counts, false );
+		Rules::reset();
+	}
+
+	public function test_a_full_date_and_a_full_window_are_not_listed() {
+		$this->settings(
+			array(
+				'delivery_limit' => '2',
+				'ask_slot'       => 'optional',
+				'delivery_slots' => "09:00-12:00 1\n13:00-16:00",
+			)
+		);
+		$this->product();
+		$this->take( '2027-03-04', null, 2 );
+		$this->take( '2027-03-05', '09:00-12:00', 1 );
+		$_POST['post_data'] = 'perfdd_date=2027-03-05&perfdd_date_for=delivery';
+		$html               = $this->rendered();
+		$this->assertNotContains( '2027-03-04', $this->values( $html ) );
+		$this->assertContains( '2027-03-05', $this->values( $html ) );
+		$this->assertStringNotContainsString( '09:00-12:00', $html );
+		$this->assertStringContainsString( '13:00-16:00', $html );
+	}
+
+	public function test_with_no_limit_set_the_output_is_as_before() {
+		$this->product();
+		$this->settings();
+		$plain = $this->rendered();
+		$this->take( '2027-03-04', null, 5 );
+		$this->assertSame( $plain, $this->rendered() );
+	}
+
+	public function test_a_limit_adds_no_queries_to_the_page() {
+		global $wpdb;
+		$this->product();
+		$count = function ( array $extra ) use ( $wpdb ): int {
+			$this->settings( $extra );
+			$this->take( '2027-03-04', null, 2 );
+			foreach ( array( 'perfdd_settings', 'perfdd_closed_dates', 'perfdd_counts' ) as $name ) {
+				wp_cache_delete( $name, 'options' );
+			}
+			wp_cache_delete( 'alloptions', 'options' );
+			Rules::reset();
+			$before = $wpdb->num_queries;
+			$this->rendered();
+			return $wpdb->num_queries - $before;
+		};
+		$plain = $count( array() );
+		$this->assertLessThanOrEqual( $plain, $count( array( 'delivery_limit' => '2' ) ) );
 	}
 
 	public function test_a_forged_window_is_refused_on_validate() {

@@ -8,10 +8,8 @@
 namespace Performant\DeliveryDate\Checkout;
 
 use DateTimeImmutable;
-use DateTimeZone;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
-use Performant\DeliveryDate\Slots;
 use Throwable;
 use WP_Error;
 
@@ -195,10 +193,7 @@ final class Classic {
 		if ( '' === $date ) {
 			return '';
 		}
-		$stored  = Settings::get( $choice . '_slots' );
-		$now     = Rules::now();
-		$weekday = (int) ( new DateTimeImmutable( $date . ' 12:00:00', new DateTimeZone( 'UTC' ) ) )->format( 'N' );
-		$windows = Slots::offered( is_array( $stored ) ? $stored : array(), $date, $weekday, $now->format( 'Y-m-d' ), $now->format( 'H:i' ) )['offered'];
+		$windows = Rules::windows( $choice, $date );
 		if ( array() === $windows ) {
 			return '';
 		}

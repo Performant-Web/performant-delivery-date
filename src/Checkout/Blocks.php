@@ -11,7 +11,6 @@ use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\CartSchema;
 use DateTimeImmutable;
-use DateTimeZone;
 use Performant\DeliveryDate\Calendar;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
@@ -446,15 +445,11 @@ final class Blocks {
 			return array( 'slot_ask' => 'off' );
 		}
 		$index  = array_flip( array_column( $all, 'value' ) );
-		$stored = Settings::get( $cart['choice'] . '_slots' );
-		$stored = is_array( $stored ) ? $stored : array();
-		$now    = Rules::now();
 		$sets   = array();
 		$by_day = array();
 		foreach ( $dates as $ymd ) {
-			$weekday = (int) ( new DateTimeImmutable( $ymd . ' 12:00:00', new DateTimeZone( 'UTC' ) ) )->format( 'N' );
-			$found   = Slots::offered( $stored, $ymd, $weekday, $now->format( 'Y-m-d' ), $now->format( 'H:i' ) )['offered'];
-			$set     = array();
+			$found = Rules::windows( (string) $cart['choice'], (string) $ymd );
+			$set   = array();
 			foreach ( $found as $text ) {
 				if ( isset( $index[ $text ] ) ) {
 					$set[] = $index[ $text ];

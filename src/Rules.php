@@ -8,6 +8,8 @@
 namespace Performant\DeliveryDate;
 
 use DateTimeImmutable;
+use DateTimeZone;
+use Performant\DeliveryDate\Order\Counts;
 use WC_Cart;
 use WC_Product;
 
@@ -169,8 +171,96 @@ final class Rules {
 			if ( ! isset( self::$offered[ $blog ][ $key ] ) ) {
 				self::$offered[ $blog ][ $key ] = Calendar::offered( self::now(), wp_timezone(), self::calendar_rules( $choice, $lead ) );
 			}
-			$result['offered'] = self::$offered[ $blog ][ $key ];
+			$result['offered'] = self::without_full( self::$offered[ $blog ][ $key ], $choice );
 		}
 		return $result;
+	}
+
+	/**
+	 * The windows offered on a date that are not full (SPEC F11). With no window limit set this is
+	 * what Slots::offered() says.
+	 *
+	 * @param string $choice 'delivery' or 'pickup'.
+	 * @param string $ymd    The date, Y-m-d.
+	 * @return string[]
+	 */
+	public static function windows( string $choice, string $ymd ): array {
+		$stored = Settings::get( $choice . '_slots' );
+		$stored = is_array( $stored ) ? $stored : array();
+		$day    = (int) ( new DateTimeImmutable( $ymd . ' 12:00:00', new DateTimeZone( 'UTC' ) ) )->format( 'N' );
+		$found  = self::all_windows( $choice, $ymd );
+		if ( array() === $found || ! self::window_limits_set( $stored ) ) {
+			return $found;
+		}
+		$entries = array_filter(
+			$stored,
+			static fn( $slot ): bool => is_array( $slot ) && Slots::readable( array( $slot ) )
+				&& ( empty( $slot['days'] ) || ! is_array( $slot['days'] ) || in_array( $day, $slot['days'], true ) )
+		);
+		$open    = Limits::open_slots( Counts::read(), $choice, $ymd, $entries );
+		return array_values( array_intersect( $found, $open ) );
+	}
+
+	/**
+	 * Move the dates that are full out of `dates` into `full` (SPEC F11).
+	 *
+	 * @param array<string,mixed> $offered What Calendar::offered() returned.
+	 * @param string              $choice  'delivery' or 'pickup'.
+	 * @return array<string,mixed>
+	 */
+	private static function without_full( array $offered, string $choice ): array {
+		$offered['full'] = array();
+		$limit           = Settings::get( $choice . '_limit' );
+		$limit           = null === $limit ? null : (int) $limit;
+		$required_slots  = 'required' === Settings::get( 'ask_slot' ) && self::window_limits_set( (array) Settings::get( $choice . '_slots' ) );
+		if ( null === $limit && ! $required_slots ) {
+			return $offered;
+		}
+		$counts = Counts::read();
+		$open   = array();
+		foreach ( (array) $offered['dates'] as $ymd ) {
+			$ymd  = (string) $ymd;
+			$full = Limits::date_full( $counts, $choice, $ymd, $limit );
+			if ( ! $full && $required_slots ) {
+				$all  = self::all_windows( $choice, $ymd );
+				$full = array() !== $all && array() === self::windows( $choice, $ymd );
+			}
+			if ( $full ) {
+				$offered['full'][] = $ymd;
+			} else {
+				$open[] = $ymd;
+			}
+		}
+		$offered['dates']  = $open;
+		$offered['status'] = array() === $open ? 'no_date' : 'ok';
+		return $offered;
+	}
+
+	/**
+	 * The windows on a date before any limit is applied.
+	 *
+	 * @param string $choice 'delivery' or 'pickup'.
+	 * @param string $ymd    The date, Y-m-d.
+	 * @return string[]
+	 */
+	private static function all_windows( string $choice, string $ymd ): array {
+		$stored = Settings::get( $choice . '_slots' );
+		$now    = self::now();
+		$day    = (int) ( new DateTimeImmutable( $ymd . ' 12:00:00', new DateTimeZone( 'UTC' ) ) )->format( 'N' );
+		return Slots::offered( is_array( $stored ) ? $stored : array(), $ymd, $day, $now->format( 'Y-m-d' ), $now->format( 'H:i' ) )['offered'];
+	}
+
+	/**
+	 * Whether any window in the list has a limit.
+	 *
+	 * @param array<int,mixed> $slots Stored slots.
+	 */
+	private static function window_limits_set( array $slots ): bool {
+		foreach ( $slots as $slot ) {
+			if ( is_array( $slot ) && ! empty( $slot['limit'] ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 }

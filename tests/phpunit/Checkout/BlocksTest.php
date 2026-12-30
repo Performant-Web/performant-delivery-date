@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Blocks\Package;
 use DateTimeImmutable;
 use Performant\DeliveryDate\Checkout\Blocks;
 use Performant\DeliveryDate\Checkout\Validator;
+use Performant\DeliveryDate\Limits;
 use Performant\DeliveryDate\Rules;
 use Performant\DeliveryDate\Settings;
 use WP_Error;
@@ -199,6 +200,33 @@ class BlocksTest extends WP_UnitTestCase {
 		$this->assertSame( 'off', $data['slot_ask'] );
 		$this->assertArrayNotHasKey( 'slots', $data );
 		$this->assertArrayNotHasKey( 'slot_windows', $data );
+	}
+
+	public function test_store_api_leaves_out_a_full_date_and_a_full_window() {
+		$this->slot_settings(
+			array(
+				'delivery_lead'  => '0',
+				'delivery_limit' => '2',
+				'delivery_slots' => "08:00-10:00 1\n12:00-14:00",
+			)
+		);
+		$this->product();
+		$first  = Blocks::data()['dates'][0]['value'];
+		$next   = Blocks::data()['dates'][1]['value'];
+		$counts = Limits::add( Limits::empty_counts(), 'delivery', $first, null, 1 );
+		$counts = Limits::add( $counts, 'delivery', $first, null, 1 );
+		$counts = Limits::add( $counts, 'delivery', $next, '08:00-10:00', 1 );
+		update_option( 'perfdd_counts', $counts, false );
+		Rules::reset();
+
+		$data   = Blocks::data();
+		$values = array_column( $data['dates'], 'value' );
+		$this->assertNotContains( $first, $values );
+		$this->assertContains( $next, $values );
+		$this->assertArrayNotHasKey( $first, $data['slots'] );
+		$windows = array_column( $data['slot_windows'], 'value' );
+		$set     = array_map( static fn( $i ) => $windows[ $i ], $data['slot_sets'][ $data['slots'][ $next ] ] );
+		$this->assertSame( array( '12:00-14:00' ), $set );
 	}
 
 	public function test_store_api_lists_per_date_only_the_windows_offered_that_day() {
