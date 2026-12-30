@@ -618,6 +618,119 @@ class RecorderTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The stored count for a delivery date, or null.
+	 *
+	 * @param string      $ymd  The date.
+	 * @param string|null $slot A window, or null for the date.
+	 */
+	private function held( string $ymd, ?string $slot = null ): ?int {
+		$counts = get_option( 'perfdd_counts' );
+		$day    = is_array( $counts ) ? ( $counts['delivery'][ $ymd ] ?? null ) : null;
+		if ( null === $day ) {
+			return null;
+		}
+		return null === $slot ? $day['date'] : ( $day['slots'][ $slot ] ?? null );
+	}
+
+	/**
+	 * Write a classic order on a date, through the hooks.
+	 *
+	 * @param string $hpos Whether HPOS is on.
+	 * @param string $date The chosen date.
+	 */
+	private function placed( string $hpos, string $date = '2027-03-05' ): \WC_Order {
+		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
+		update_option( 'woocommerce_custom_orders_table_enabled', $hpos );
+		delete_option( 'perfdd_counts' );
+		$this->settings( array( 'delivery_limit' => '2' ) );
+		$this->verdict( $date );
+		$order = wc_create_order();
+		Recorder::write_classic( $order );
+		$order->set_status( 'processing' );
+		$order->save();
+		return $order;
+	}
+
+	/**
+	 * Both order storages.
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_orders_take_a_place_and_a_second_write_does_not( string $hpos ) {
+		$order = $this->placed( $hpos );
+		$this->assertSame( 1, $this->held( '2027-03-05' ) );
+		Recorder::write_classic( $order );
+		$this->assertSame( 1, $this->held( '2027-03-05' ) );
+		$other = wc_create_order();
+		Recorder::write_classic( $other );
+		$this->assertSame( 2, $this->held( '2027-03-05' ) );
+	}
+
+	public function test_an_order_with_a_window_adds_to_the_window() {
+		delete_option( 'perfdd_counts' );
+		$this->slot_settings();
+		$this->settings(
+			array(
+				'delivery_limit' => '2',
+				'ask_slot'       => 'optional',
+				'delivery_slots' => "09:00-12:00\n13:00-17:00",
+			)
+		);
+		Validator::for_request( '2027-03-03', true, WC()->cart, array( 'flat_rate:1' ), '09:00-12:00', true );
+		$order = wc_create_order();
+		Recorder::write_classic( $order );
+		$this->assertSame( 1, $this->held( '2027-03-03' ) );
+		$this->assertSame( 1, $this->held( '2027-03-03', '09:00-12:00' ) );
+	}
+
+	/**
+	 * Both order storages.
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_status_frees_and_takes_the_place( string $hpos ) {
+		$order = $this->placed( $hpos );
+		foreach ( array( 'cancelled', 'failed', 'refunded' ) as $free ) {
+			$order->set_status( $free );
+			$order->save();
+			$this->assertNull( $this->held( '2027-03-05' ), $free );
+			$order->set_status( 'processing' );
+			$order->save();
+			$this->assertSame( 1, $this->held( '2027-03-05' ), $free );
+		}
+	}
+
+	/**
+	 * Both order storages.
+	 *
+	 * @dataProvider storages
+	 * @param string $hpos Whether HPOS is on.
+	 */
+	public function test_trash_frees_restore_takes_and_delete_frees( string $hpos ) {
+		$order = $this->placed( $hpos );
+		$order->delete( false );
+		$this->assertNull( $this->held( '2027-03-05' ) );
+		// WooCommerce's own restore cannot be driven from a test (it reloads the order); its status change out of the trash is.
+		do_action( 'woocommerce_order_status_changed', $order->get_id(), 'trash', 'processing', $order ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce's hook.
+		$this->assertSame( 1, $this->held( '2027-03-05' ) );
+		$order->set_status( 'processing' ); // In memory only: it stands for the restored order.
+		do_action( 'woocommerce_before_delete_order', $order->get_id(), $order ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce's hook.
+		$this->assertNull( $this->held( '2027-03-05' ) );
+	}
+
+	public function test_with_no_limit_nothing_is_written() {
+		delete_option( 'perfdd_counts' );
+		$this->verdict( '2027-03-05' );
+		$order = wc_create_order();
+		Recorder::write_classic( $order );
+		$order->set_status( 'cancelled' );
+		$order->save();
+		$this->assertFalse( get_option( 'perfdd_counts' ) );
+	}
+
+	/**
 	 * Private note texts of an order.
 	 *
 	 * @param \WC_Order $order The order.
