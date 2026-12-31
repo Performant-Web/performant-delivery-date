@@ -407,6 +407,7 @@ class ClassicTest extends WP_UnitTestCase {
 		$plain = $this->rendered();
 		$this->take( '2027-03-04', null, 5 );
 		$this->assertSame( $plain, $this->rendered() );
+		$this->assertContains( '2027-03-04', $this->values( $this->rendered() ), 'A date with counts and no limit is still offered.' );
 	}
 
 	public function test_a_limit_adds_no_queries_to_the_page() {
