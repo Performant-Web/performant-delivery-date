@@ -409,8 +409,7 @@ class ScreenTest extends WP_UnitTestCase {
 	}
 
 	private function clear_screen_messages(): void {
-		$prop = new \ReflectionProperty( Screen::class, 'messages' );
-		$prop->setAccessible( true );
+		$prop = perfdd_accessible( new \ReflectionProperty( Screen::class, 'messages' ) );
 		$prop->setValue(
 			null,
 			array(
