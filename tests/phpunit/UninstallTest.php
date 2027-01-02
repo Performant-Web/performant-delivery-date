@@ -7,7 +7,6 @@
 
 namespace Performant\DeliveryDate\Tests;
 
-use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Performant\DeliveryDate\Lifecycle;
 use Performant\DeliveryDate\Order\Counts;
 use WP_UnitTestCase;
@@ -35,20 +34,6 @@ class UninstallTest extends WP_UnitTestCase {
 		'_perfdd_slot'          => '09:00-12:00',
 		'_perfdd_original_slot' => '13:00-16:00',
 	);
-
-	/**
-	 * The HPOS tables as real tables: created inside a test they would be temporary, which SHOW TABLES
-	 * (what uninstall checks) doesn't list.
-	 */
-	public static function set_up_before_class(): void {
-		parent::set_up_before_class();
-		if ( function_exists( 'wc_get_container' ) ) {
-			$synchronizer = wc_get_container()->get( DataSynchronizer::class );
-			if ( ! $synchronizer->check_orders_table_exists() ) {
-				$synchronizer->create_database_tables();
-			}
-		}
-	}
 
 	public function tear_down(): void {
 		delete_option( 'woocommerce_custom_orders_table_enabled' );

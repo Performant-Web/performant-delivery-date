@@ -34,12 +34,30 @@ tests_add_filter(
 	}
 );
 
+/**
+ * The HPOS order tables, as real tables, before any test starts.
+ *
+ * A table created inside a test is rewritten to CREATE TEMPORARY TABLE by the WordPress test case, and
+ * MySQL (unlike MariaDB) can't use a temporary table twice in one query (WooCommerce's HPOS order query
+ * joins the addresses table twice) or RENAME it. Uninstall's SHOW TABLES doesn't list temporary tables either.
+ */
+function perfdd_create_hpos_tables(): void {
+	if ( ! class_exists( \Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer::class ) ) {
+		return;
+	}
+	$synchronizer = wc_get_container()->get( \Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer::class );
+	if ( ! $synchronizer->check_orders_table_exists() ) {
+		$synchronizer->create_database_tables();
+	}
+}
+
 // WooCommerce's tables in the test database, as its own test suite creates them.
 tests_add_filter(
 	'setup_theme',
 	static function () {
 		if ( class_exists( 'WC_Install' ) ) {
 			WC_Install::install();
+			perfdd_create_hpos_tables();
 			// Headers are already sent in a test run: no session cookie at logout.
 			add_filter( 'woocommerce_set_cookie_enabled', '__return_false' );
 		}
