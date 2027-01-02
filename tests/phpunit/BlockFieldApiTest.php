@@ -115,8 +115,7 @@ class BlockFieldApiTest extends WP_UnitTestCase {
 			? array( 'text', 'select', 'checkbox', 'date' )
 			: array( 'text', 'select', 'checkbox' );
 
-		$property = new \ReflectionProperty( $this->fields, 'field_types' );
-		$property->setAccessible( true );
+		$property = perfdd_accessible( new \ReflectionProperty( $this->fields, 'field_types' ) );
 		$this->assertSame(
 			$expected,
 			array_keys( $property->getValue( $this->fields ) ),
