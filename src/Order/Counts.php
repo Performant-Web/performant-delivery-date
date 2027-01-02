@@ -45,6 +45,14 @@ final class Counts {
 	private static $gave_up = false;
 
 	/**
+	 * The stored value fresh() just read while this request holds the lock, so change() need not read it again.
+	 * Nobody else writes while we hold the lock. Null when there is none.
+	 *
+	 * @var array{0:mixed}|null
+	 */
+	private static $seen = null;
+
+	/**
 	 * Hook in: build the counts when the first limit is set, and free the lock at shutdown.
 	 */
 	public static function register(): void {
@@ -79,7 +87,10 @@ final class Counts {
 	public static function change( callable $change ): array {
 		$took = ! self::$held && self::lock();
 		try {
-			$counts = self::stored();
+			$seen       = self::$held ? self::$seen : null;
+			$counts     = null !== $seen ? $seen[0] : self::stored();
+			$exists     = null !== $counts;
+			self::$seen = null;
 			if ( null === $counts ) {
 				$counts = Limits::empty_counts();
 			} elseif ( ! Limits::readable( $counts ) ) {
@@ -87,7 +98,7 @@ final class Counts {
 			}
 			$counts = Limits::prune( $change( $counts ), Rules::now()->format( 'Y-m-d' ) );
 			if ( Limits::any( Settings::all() ) ) {
-				self::write( $counts );
+				self::write( $counts, $exists );
 			}
 			return $counts;
 		} finally {
@@ -175,7 +186,8 @@ final class Counts {
 	 * @return array<string,mixed>
 	 */
 	public static function fresh(): array {
-		$raw = self::stored();
+		$raw        = self::stored();
+		self::$seen = self::$held ? array( $raw ) : null;
 		if ( null === $raw ) {
 			return Limits::empty_counts();
 		}
@@ -187,6 +199,7 @@ final class Counts {
 	 */
 	public static function unlock(): void {
 		self::$gave_up = false;
+		self::$seen    = null;
 		if ( ! self::$held ) {
 			return;
 		}
@@ -317,9 +330,11 @@ final class Counts {
 	 * Write the option with autoload off. A failed write changes nothing else.
 	 *
 	 * @param array<string,mixed> $counts The counts.
+	 * @param bool|null           $exists Whether the row exists, when the caller already knows; null reads it.
 	 */
-	private static function write( array $counts ): void {
-		if ( null === self::stored() ) {
+	private static function write( array $counts, ?bool $exists = null ): void {
+		$exists = $exists ?? ( null !== self::stored() );
+		if ( ! $exists ) {
 			wp_cache_delete( self::OPTION, 'options' );
 			add_option( self::OPTION, $counts, '', false );
 			return;
